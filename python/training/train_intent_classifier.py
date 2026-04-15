@@ -67,10 +67,15 @@ def batches(xs, bs):
 def _encode_with_grad(encoder: SentenceTransformer, texts: List[str], device: str) -> torch.Tensor:
     """Run the SentenceTransformer with gradients enabled, so the encoder
     parameters actually update during finetuning. The `.encode()` API runs
-    under torch.no_grad(), which is useless for training."""
-    features = encoder.tokenize(texts)
-    features = {k: v.to(device) for k, v in features.items()}
-    out = encoder.forward(features)
+    under torch.no_grad(), which is useless for training. We also go through
+    the underlying HF tokenizer directly to stay compatible across ST
+    versions (the tokenize/preprocess API has changed)."""
+    transformer = encoder[0]  # the Transformer module wraps the HF tokenizer
+    batch = transformer.tokenizer(
+        texts, padding=True, truncation=True, return_tensors="pt"
+    )
+    batch = {k: v.to(device) for k, v in batch.items() if hasattr(v, "to")}
+    out = encoder.forward(batch)
     emb = out["sentence_embedding"]
     emb = F.normalize(emb, p=2, dim=1)
     return emb

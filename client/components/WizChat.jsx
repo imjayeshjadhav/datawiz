@@ -171,16 +171,28 @@ export default function WizChat({ isOpen, setIsOpen, dataset, analysis, onReset 
     if (isOpen) setTimeout(() => inputRef.current?.focus(), 300);
   }, [isOpen]);
 
-  // Local first-message greeting — no LLM round-trip for a static hello.
-  // The moment the user actually asks for something, /api/chat takes over
-  // and the response is fully grounded in their dataset.
+  // Local first-message greeting — written exactly once per session.
+  // Previously this re-ran on every `isOpen` / `dataset` change and could
+  // push a second or third greeting on top of the conversation.
   useEffect(() => {
-    if (!isOpen || messages.length > 0) return;
-    const greeting = dataset
-      ? `${dataset.fileName} is loaded — ${dataset.rowCount?.toLocaleString() || 0} rows × ${dataset.columnCount || 0} columns. Ask for any chart in plain English.`
-      : 'Upload a CSV, Excel, or JSON file to get started. Then ask me for any chart in plain English.';
-    setMessages([{ id: 'greet', role: 'assistant', content: greeting, actions: [] }]);
-  }, [isOpen, dataset]); // eslint-disable-line react-hooks/exhaustive-deps
+    setMessages((prev) => {
+      if (prev.length > 0) return prev;
+      const greeting = dataset
+        ? `${dataset.fileName} is loaded — ${dataset.rowCount?.toLocaleString() || 0} rows × ${dataset.columnCount || 0} columns. Ask for any chart in plain English.`
+        : 'Upload a CSV, Excel, or JSON file to get started. Then ask me for any chart in plain English.';
+      return [{ id: 'greet', role: 'assistant', content: greeting, actions: [] }];
+    });
+  }, [dataset?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Escape key closes the chat panel (when open).
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKey = (e) => {
+      if (e.key === 'Escape') setIsOpen(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, setIsOpen]);
 
   const runAction = async (a) => {
     if (a.type === 'navigate' && a.to) {
@@ -207,14 +219,10 @@ export default function WizChat({ isOpen, setIsOpen, dataset, analysis, onReset 
       window.open(a.url, '_blank');
       return;
     }
-    if (a.type === 'chart' && a.spec) {
-      // Stash for /nlp page pickup and emit an event for any listener.
-      try {
-        const pending = JSON.parse(sessionStorage.getItem('wiz_pending_charts') || '[]');
-        pending.unshift(a.spec);
-        sessionStorage.setItem('wiz_pending_charts', JSON.stringify(pending.slice(0, 20)));
-        window.dispatchEvent(new CustomEvent('wiz:pending-chart', { detail: a.spec }));
-      } catch {}
+    if (a.type === 'chart') {
+      // The chart is already rendered inline in the chat bubble.
+      // Offer a quick jump to the dashboard for more context.
+      router.push('/dashboard');
       return;
     }
   };
@@ -253,11 +261,12 @@ export default function WizChat({ isOpen, setIsOpen, dataset, analysis, onReset 
         ].slice(-10));
       }
 
-      // Auto-execute server-decided actions that the user shouldn't have
-      // to click (navigation, cleaning, reset). Chart actions are left as
-      // optional chips so the user can pin them to /nlp if they want.
+      // Only auto-run safe navigation. Destructive actions (auto_clean,
+      // reset, download) and chart pinning stay as clickable chips so the
+      // user retains control. Prevents "I asked a question, why did my
+      // data just change?" surprises.
       for (const a of (reply.actions || [])) {
-        if (a.type === 'navigate' || a.type === 'auto_clean' || a.type === 'reset') {
+        if (a.type === 'navigate') {
           // eslint-disable-next-line no-await-in-loop
           await runAction(a);
         }
@@ -341,19 +350,19 @@ export default function WizChat({ isOpen, setIsOpen, dataset, analysis, onReset 
               )}
             </div>
 
-            {/* Starter prompts */}
-            {messages.length <= 1 && !busy && (
-              <div className="px-5 pb-3 shrink-0">
+            {/* Starter prompts — always available, scrollable strip */}
+            {!busy && starterPrompts.length > 0 && (
+              <div className="px-5 pb-3 shrink-0 border-t border-wiz-border/30 pt-3">
                 <p className="text-[11px] font-mono text-wiz-dim uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                  <Zap size={12} className="text-wiz-amber" />
-                  Try asking
+                  <Zap size={12} className="text-wiz-amber" aria-hidden="true" />
+                  {messages.length <= 1 ? 'Try asking' : 'Quick prompts'}
                 </p>
-                <div className="flex flex-wrap gap-1.5">
+                <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-thin">
                   {starterPrompts.map((s, i) => (
                     <button
                       key={i}
                       onClick={() => send(s)}
-                      className="px-3 py-1.5 rounded-lg bg-wiz-card/60 border border-wiz-border/40 text-[13px] text-wiz-muted hover:text-wiz-accent-light hover:border-wiz-accent/30 transition-all font-body btn-press"
+                      className="shrink-0 px-3 py-1.5 rounded-lg bg-wiz-card/60 border border-wiz-border/40 text-[13px] text-wiz-muted hover:text-wiz-accent-light hover:border-wiz-accent/30 transition-all font-body btn-press whitespace-nowrap"
                     >
                       {s}
                     </button>

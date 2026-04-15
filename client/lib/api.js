@@ -16,8 +16,6 @@ export const deleteDataset = async (id) => (await api.delete(`/upload/${id}`)).d
 export const getAnalysis = async (id) => (await api.get(`/analysis/${id}`)).data;
 export const getRecommendations = async (id) => (await api.get(`/analysis/${id}/recommendations`)).data;
 export const getChartData = async (id, spec) => (await api.post(`/analysis/${id}/chart-data`, spec)).data;
-export const queryNLP = async (id, query) => (await api.post(`/nlp/${id}/query`, { query })).data;
-export const getSuggestions = async (id) => (await api.get(`/nlp/${id}/suggestions`)).data;
 export const getDashboard = async (id) => (await api.get(`/dashboard/${id}`)).data;
 export const getIssues = async (id) => (await api.get(`/cleaning/${id}/issues`)).data;
 export const applyClean = async (id, action, column, params) =>

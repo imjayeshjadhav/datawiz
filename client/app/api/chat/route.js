@@ -10,8 +10,6 @@
 // (the "Chatbot" section). No Python hop — Groq is called directly.
 
 import { NextResponse } from 'next/server';
-import fs from 'fs';
-import path from 'path';
 import { getDataset } from '@/lib/datasets';
 import NLPEngine from '@/lib/nlpEngine';
 import ChartRecommender from '@/lib/chartRecommender';
@@ -22,33 +20,31 @@ export const runtime = 'nodejs';
 const GROQ_URL = 'https://api.groq.com/openai/v1/chat/completions';
 const GROQ_MODEL = process.env.GROQ_MODEL || 'llama-3.3-70b-versatile';
 
-// --- System prompt loader (cached across requests) ---------------------
+// --- Compact runtime system prompt -------------------------------------
+//
+// The long presentation-facing prompt lives in
+// `datawiz/prompts/narrative_system_prompt.txt`. That file is for the
+// team and reviewers. At runtime we send this tight ~180-token version
+// so we stay under Groq's free-tier 12k TPM limit.
 
-let CACHED_SYSTEM_PROMPT = null;
+const SYSTEM_PROMPT = `You are the DataWiz chatbot. ML picks the chart; you only narrate.
+
+Input: JSON with {user_message, dataset:{file,rows,cols:[{name,dtype,null_pct}]}, cleaning:{ops,rows_before,rows_after}, ml:{intent,chart_spec,confidence}, history}.
+
+Output JSON only:
+{"reply":"...", "chart_spec":<echo ml.chart_spec or null>, "needs_clarification":bool, "clarification":"..." or null}
+
+Rules:
+- If ml.chart_spec is non-null: echo it verbatim and write ONE sentence naming the chart type and its real x/y columns. Never ask for clarification.
+- If ml.chart_spec is null AND intent is chart: set needs_clarification true and suggest 3 columns from dataset.cols. chart_spec:null.
+- If intent is metadata: answer directly from dataset/cleaning. chart_spec:null.
+- If intent is clean: confirm in one sentence. chart_spec:null.
+- If intent is out_of_scope: decline briefly and mention dataset work. chart_spec:null.
+- Never invent columns or numbers. No markdown, no emojis, 1-3 sentences max.
+- If dataset is missing/empty, reply exactly: {"reply":"Upload a CSV, Excel, or JSON file to get started.","chart_spec":null,"needs_clarification":false,"clarification":null}`;
 
 function loadSystemPrompt() {
-  if (CACHED_SYSTEM_PROMPT) return CACHED_SYSTEM_PROMPT;
-  const candidates = [
-    path.join(process.cwd(), '..', 'prompts', 'narrative_system_prompt.txt'),
-    path.join(process.cwd(), 'prompts', 'narrative_system_prompt.txt'),
-  ];
-  let raw = '';
-  for (const p of candidates) {
-    try {
-      raw = fs.readFileSync(p, 'utf-8');
-      break;
-    } catch {}
-  }
-  if (!raw) {
-    CACHED_SYSTEM_PROMPT = 'You are the DataWiz chatbot. Respond in compact JSON only.';
-    return CACHED_SYSTEM_PROMPT;
-  }
-  // The file contains two sections. Use only the "Chatbot" section —
-  // everything from the "SYSTEM PROMPT — DataWiz Chatbot" header onward.
-  const marker = 'SYSTEM PROMPT — DataWiz Chatbot';
-  const idx = raw.indexOf(marker);
-  CACHED_SYSTEM_PROMPT = idx >= 0 ? raw.slice(idx) : raw;
-  return CACHED_SYSTEM_PROMPT;
+  return SYSTEM_PROMPT;
 }
 
 // --- Intent router (rule-based; ML model can replace this later) ------
@@ -75,31 +71,32 @@ function classifyIntent(message, hasDataset) {
   return 'chart';
 }
 
-// --- Dataset context builder (matches the prompt's INPUT CONTEXT) ------
+// --- Dataset context builder (token-frugal) ----------------------------
+//
+// Kept intentionally tiny: the LLM only needs column NAMES to reference
+// in a one-sentence reply. Sample values, unique counts, source types,
+// and mongo ids add no narrative value but burn hundreds of tokens.
 
 function buildDatasetContext(ds) {
   if (!ds) return null;
-  const cols = (ds.analysis?.columns || []).slice(0, 40).map((c) => ({
+  const cols = (ds.analysis?.columns || []).slice(0, 15).map((c) => ({
     name: c.name,
     dtype: c.type,
-    null_pct: c.stats?.nullPercentage ?? 0,
-    unique_count: c.stats?.unique ?? null,
-    sample: (c.stats?.topCategories || []).slice(0, 5).map((t) => t.value ?? t),
+    null_pct: Math.round(c.stats?.nullPercentage ?? 0),
   }));
   return {
-    mongo_id: ds.id,
-    source_file: ds.fileName,
-    source_type: ds.sourceType || 'csv',
-    row_count: ds.rowCount,
-    columns: cols,
+    file: ds.fileName,
+    rows: ds.rowCount,
+    cols,
   };
 }
 
 function buildCleaningReport(ds) {
   const r = ds?.cleaningReport;
-  if (!r) return { applied: [], rows_before: ds?.rowCount || 0, rows_after: ds?.rowCount || 0 };
+  if (!r) return { ops: 0, rows_before: ds?.rowCount || 0, rows_after: ds?.rowCount || 0 };
+  // Only the count — the LLM never needs to recite individual ops.
   return {
-    applied: r.applied || [],
+    ops: r.applied?.length || 0,
     rows_before: r.rowsBefore ?? ds?.rowCount ?? 0,
     rows_after: r.rowsAfter ?? ds?.rowCount ?? 0,
   };
@@ -119,6 +116,7 @@ async function callGroq(systemPrompt, contextBlock) {
     body: JSON.stringify({
       model: GROQ_MODEL,
       temperature: 0.2,
+      max_tokens: 300,
       response_format: { type: 'json_object' },
       messages: [
         { role: 'system', content: systemPrompt },
@@ -212,13 +210,14 @@ export async function POST(req) {
       try {
         const chartData = generateChartData(spec, ds.data, cols);
         chart = { ...spec, chartData, stackKeys: chartData?._stackKeys, query: message, id: Date.now() };
+        const rawTitle = spec.title || spec.interpretation || `${spec.type} chart`;
         chartSpec = {
           type: spec.type,
           x: spec.x || null,
           y: spec.y || null,
           group_by: spec.stack || null,
           aggregate: spec.agg || 'sum',
-          title: spec.title || spec.interpretation || `${spec.type} chart`,
+          title: rawTitle.slice(0, 80),
         };
       } catch {
         // Chart data aggregation failed — leave chart/chartSpec null
@@ -227,19 +226,22 @@ export async function POST(req) {
     }
   }
 
-  // 3. Build the structured context block the system prompt expects.
+  // 3. Build the token-frugal context block. Kept as compact as possible
+  //    so we stay under Groq's 12k TPM free-tier limit. Long fields are
+  //    either omitted (mongo_id, source_type, samples) or truncated
+  //    (user_message, history) — the LLM doesn't need them to narrate.
   const contextBlock = {
-    user_message: message,
+    user_message: message.slice(0, 400),
     dataset: buildDatasetContext(ds),
-    cleaning_report: buildCleaningReport(ds),
-    ml_outputs: {
+    cleaning: buildCleaningReport(ds),
+    ml: {
       intent,
       chart_spec: chartSpec,
-      confidence,
+      confidence: Number(confidence.toFixed?.(2) ?? confidence),
     },
-    history: history.slice(-6).map((h) => ({
-      role: h.role || (h.fromUser ? 'user' : 'bot'),
-      text: h.text || h.content || '',
+    history: history.slice(-3).map((h) => ({
+      r: h.role === 'assistant' || h.fromUser === false ? 'b' : 'u',
+      t: (h.text || h.content || '').slice(0, 140),
     })),
   };
 

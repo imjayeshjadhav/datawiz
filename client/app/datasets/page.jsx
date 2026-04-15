@@ -115,7 +115,7 @@ export default function DatasetsPage() {
             <h1 className="text-[28px] font-extrabold font-display gradient-text-simple leading-none">
               My Datasets
             </h1>
-            <p className="text-[13px] text-wiz-muted font-mono mt-1 tracking-wider uppercase">
+            <p className="t-body-sm text-wiz-muted font-mono mt-1 tracking-wider uppercase">
               Saved in MongoDB · Click to load or upload a new one
             </p>
           </div>
@@ -162,7 +162,7 @@ export default function DatasetsPage() {
           <Upload size={22} className="text-wiz-accent-light" />
         </div>
         <div className="flex-1">
-          <p className="text-[16px] font-bold font-display text-wiz-text">
+          <p className="t-h2 text-wiz-text">
             {isDragActive ? 'Drop to upload' : 'Upload a new dataset'}
           </p>
           <p className="text-[12px] text-wiz-muted mt-1">

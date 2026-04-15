@@ -17,7 +17,7 @@ module.exports = {
           rose: '#FB7185', 'rose-deep': '#F43F5E',
           sky: '#38BDF8', 'sky-deep': '#0EA5E9',
           violet: '#A78BFA',
-          text: '#F1F5F9', 'text-secondary': '#CBD5E1', muted: '#64748B', dim: '#475569', faint: '#334155',
+          text: '#F1F5F9', 'text-secondary': '#CBD5E1', muted: '#94A3B8', dim: '#64748B', faint: '#334155',
         },
       },
       fontFamily: {

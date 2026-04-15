@@ -6,6 +6,7 @@ import { Wrench, Database, AlertTriangle, AlertCircle, Info, CheckCircle2, Zap, 
 import toast from 'react-hot-toast';
 import * as api from '@/lib/api';
 import { useDataset } from '../providers';
+import EmptyDatasetState from '@/components/EmptyDatasetState';
 
 const sev = {
   high: { icon: AlertTriangle, color: '#FB7185', bg: 'bg-rose-500/10', text: 'text-rose-400', label: 'HIGH' },
@@ -24,7 +25,12 @@ export default function CleaningPage() {
   const router = useRouter();
 
   useEffect(() => {
-    if (dataset?.id) { setLoading(true); api.getIssues(dataset.id).then(r=>{setIssues(r.issues||[]);setSummary(r.summary);}).catch(()=>{}).finally(()=>setLoading(false)); }
+    if (!dataset?.id) return;
+    setLoading(true);
+    api.getIssues(dataset.id)
+      .then((r) => { setIssues(r.issues || []); setSummary(r.summary); })
+      .catch((err) => toast.error(err.response?.data?.error || 'Failed to load issues'))
+      .finally(() => setLoading(false));
   }, [dataset, analysis]);
 
   const fix = async (action, column) => {
@@ -39,7 +45,7 @@ export default function CleaningPage() {
     finally { setApplying(null); }
   };
 
-  if (!dataset||!analysis) return <div className="flex flex-col items-center justify-center min-h-[60vh] text-wiz-muted"><Database size={48} className="mb-4 opacity-30"/><p className="text-base">No dataset loaded.</p><button onClick={()=>router.push('/')} className="mt-3 text-wiz-accent text-base font-semibold hover:underline">Upload</button></div>;
+  if (!dataset || !analysis) return <EmptyDatasetState page="cleaning" />;
 
   const q = analysis.summary?.qualityScore||0;
   const qc = q>90?'#34D399':q>70?'#FBBF24':'#FB7185';
@@ -47,9 +53,14 @@ export default function CleaningPage() {
   return (
     <div className="max-w-5xl mx-auto px-6 py-8">
       <motion.div initial={{opacity:0,y:-10}} animate={{opacity:1,y:0}} className="flex items-start justify-between mb-6">
-        <div><h2 className="text-2xl font-extrabold font-display text-wiz-text mb-1 flex items-center gap-2"><Wrench size={22} className="text-wiz-accent"/>Data Cleaning</h2><p className="text-[14px] text-wiz-muted font-body">Detect and fix quality issues to structure your dataset</p></div>
+        <div><h2 className="text-2xl font-extrabold font-display text-wiz-text mb-1 flex items-center gap-2"><Wrench size={22} className="text-wiz-accent"/>Data Cleaning</h2><p className="t-body text-wiz-muted">Detect and fix quality issues to structure your dataset</p></div>
         <div className="flex items-center gap-3">
-          <a href={api.getDownloadUrl(dataset.id)} download className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl glass text-wiz-muted hover:text-wiz-emerald text-[13px] font-semibold transition-all btn-press"><Download size={15}/>CSV</a>
+          <a
+            href={api.getDownloadUrl(dataset.id)}
+            download
+            onClick={() => toast.success('Downloading cleaned CSV…')}
+            className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl glass text-wiz-muted hover:text-wiz-emerald text-[13px] font-semibold transition-all btn-press"
+          ><Download size={15}/>CSV</a>
           <motion.button onClick={()=>router.push('/dashboard')} whileHover={{scale:1.04}} whileTap={{scale:0.96}} className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-wiz-accent-deep to-wiz-accent text-white text-[13px] font-semibold shadow-lg shadow-wiz-accent/20 btn-press">Dashboard <ArrowRight size={15}/></motion.button>
         </div>
       </motion.div>
@@ -64,18 +75,18 @@ export default function CleaningPage() {
             </svg>
             <div className="absolute inset-0 flex items-center justify-center"><span className="text-2xl font-extrabold font-display" style={{color:qc}}>{q}%</span></div>
           </div>
-          <p className="text-[12px] text-wiz-muted font-mono uppercase">Quality</p>
+          <p className="t-label text-wiz-muted">Quality</p>
         </motion.div>
         {[{l:'Issues',v:issues.length,c:issues.length?'#FBBF24':'#34D399'},{l:'High',v:summary?.high||0,c:'#FB7185'},{l:'Medium',v:summary?.medium||0,c:'#FBBF24'},{l:'Low',v:summary?.low||0,c:'#38BDF8'}].map((s,i)=>
           <motion.div key={i} initial={{opacity:0,y:12}} animate={{opacity:1,y:0}} transition={{delay:0.1+i*0.06}} className="p-4 rounded-2xl bg-wiz-surface/50 border border-wiz-border/40">
-            <p className="text-[12px] text-wiz-muted font-mono uppercase tracking-wider mb-1">{s.l}</p>
+            <p className="t-label text-wiz-muted mb-1">{s.l}</p>
             <p className="text-2xl font-extrabold font-display" style={{color:s.c}}>{s.v}</p>
           </motion.div>
         )}
       </div>
 
       <motion.div initial={{opacity:0,y:10}} animate={{opacity:1,y:0}} transition={{delay:0.2}} className="flex items-center gap-4 mb-6 p-5 rounded-2xl glass">
-        <div className="flex-1"><h3 className="text-[17px] font-bold font-display text-wiz-text flex items-center gap-2"><Zap size={18} className="text-wiz-amber"/>One-Click Auto-Clean</h3><p className="text-[14px] text-wiz-muted mt-1 font-body">Removes duplicates → Trims whitespace → Fills nulls → Standardizes casing</p></div>
+        <div className="flex-1"><h3 className="t-h2 text-wiz-text flex items-center gap-2"><Zap size={18} className="text-wiz-amber"/>One-Click Auto-Clean</h3><p className="text-[14px] text-wiz-muted mt-1 font-body">Removes duplicates → Trims whitespace → Fills nulls → Standardizes casing</p></div>
         <motion.button onClick={autoClean} disabled={applying==='auto'} whileHover={{scale:1.04}} whileTap={{scale:0.96}}
           className="flex items-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-wiz-accent-deep to-wiz-accent text-white text-[14px] font-semibold shadow-xl shadow-wiz-accent/20 disabled:opacity-50 btn-press shrink-0">
           {applying==='auto'?<div className="spinner w-4 h-4"/>:<Sparkles size={16}/>}Auto-Clean
@@ -90,13 +101,17 @@ export default function CleaningPage() {
       {!issues.length && !loading && <motion.div initial={{opacity:0,scale:0.95}} animate={{opacity:1,scale:1}} className="text-center py-16">
         <div className="w-20 h-20 rounded-3xl bg-emerald-500/5 border border-emerald-500/10 flex items-center justify-center mx-auto mb-5"><CheckCircle2 size={32} className="text-emerald-400"/></div>
         <h3 className="text-lg font-bold font-display text-wiz-text mb-1">Dataset is clean!</h3>
-        <p className="text-[14px] text-wiz-muted font-body">No quality issues found. Ready for visualization.</p>
+        <p className="t-body text-wiz-muted mb-5">No quality issues found. Ready for visualization.</p>
+        <div className="flex items-center gap-3 justify-center flex-wrap">
+          <motion.button onClick={() => router.push('/dashboard')} whileHover={{scale:1.04}} whileTap={{scale:0.96}} className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-wiz-accent-deep to-wiz-accent text-white text-[13px] font-semibold shadow-lg shadow-wiz-accent/20 btn-press">Open dashboard <ArrowRight size={14}/></motion.button>
+          <a href={api.getDownloadUrl(dataset.id)} download onClick={() => toast.success('Downloading cleaned CSV…')} className="flex items-center gap-2 px-5 py-2.5 rounded-xl border border-wiz-border/60 text-wiz-muted hover:text-wiz-emerald hover:border-wiz-emerald/40 text-[13px] font-semibold transition-all btn-press"><Download size={14}/>Download CSV</a>
+        </div>
       </motion.div>}
 
       {loading && <div className="flex justify-center py-16"><div className="spinner w-10 h-10"/></div>}
 
       {issues.length>0 && <div>
-        <h3 className="text-[17px] font-bold font-display text-wiz-text mb-3 flex items-center gap-2"><AlertTriangle size={18} className="text-wiz-amber"/>Issues ({issues.length})</h3>
+        <h3 className="t-h2 text-wiz-text mb-3 flex items-center gap-2"><AlertTriangle size={18} className="text-wiz-amber"/>Issues ({issues.length})</h3>
         <div className="space-y-3">
           {issues.map((issue,i) => {
             const s = sev[issue.severity]||sev.low; const SIcon = s.icon;
@@ -115,7 +130,7 @@ export default function CleaningPage() {
                   </div>
                 </div>
                 {issue.fixes?.length>0 && <div className="mt-3 pt-3 border-t border-wiz-border/20 flex items-center gap-2 flex-wrap">
-                  <span className="text-[12px] text-wiz-dim font-mono mr-1">Fix:</span>
+                  <span className="t-caption text-wiz-dim font-mono mr-1">Fix:</span>
                   {issue.fixes.map((f,j)=>{const ap=applying===`${f}-${issue.column}`;return(
                     <motion.button key={j} onClick={()=>fix(f,issue.column)} disabled={!!applying} whileHover={{scale:1.05}} whileTap={{scale:0.95}}
                       className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-[12px] font-semibold border transition-all btn-press ${ap?'bg-wiz-accent/15 border-wiz-accent/25 text-wiz-accent-light':'bg-wiz-bg/40 border-wiz-border/30 text-wiz-muted hover:border-wiz-accent/25 hover:text-wiz-accent-light'}`}>

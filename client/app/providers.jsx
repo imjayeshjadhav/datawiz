@@ -95,9 +95,8 @@ export default function Providers({ children }) {
     }
   }, []);
 
-  const activeTab = (pathname || '/').replace('/', '') || 'upload';
-
-  const onTabChange = (t) => router.push(t === 'upload' ? '/' : `/${t}`);
+  // Derive the current tab from the URL. `/` → upload, everything else → segment.
+  const activeTab = (pathname || '/').replace(/^\//, '').split('/')[0] || 'upload';
 
   return (
     <DatasetContext.Provider
@@ -107,7 +106,7 @@ export default function Providers({ children }) {
         className="mesh-bg noise min-h-screen flex flex-col relative transition-[padding] duration-300 ease-out"
         style={{ paddingRight: chatOpen ? 'min(440px, 100vw)' : '0px' }}
       >
-        <Header dataset={dataset} activeTab={activeTab} onTabChange={onTabChange} onReset={handleReset} />
+        <Header dataset={dataset} activeTab={activeTab} onReset={handleReset} />
 
         <AnimatePresence>
           {loading && (

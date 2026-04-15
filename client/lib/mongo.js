@@ -6,7 +6,7 @@
 // datasets.js. That keeps local dev working before a DB is wired up.
 
 import { MongoClient, ObjectId } from 'mongodb';
-import dns from 'dns';
+import { setServers, getServers } from 'node:dns';
 
 const URI = process.env.MONGODB_URI || '';
 const DB_NAME = process.env.MONGODB_DB || 'datawiz';
@@ -18,9 +18,20 @@ export const mongoEnabled = Boolean(URI);
 // record lookups, and many ISPs / Windows DNS stacks refuse those
 // queries (seen as `querySrv ECONNREFUSED`). Google + Cloudflare always
 // resolve SRV correctly.
-try {
-  dns.setServers(['8.8.8.8', '1.1.1.1', '8.8.4.4']);
-} catch {}
+//
+// We guard this with a globalThis flag so the override only runs once
+// per process, regardless of how many times the module is re-imported
+// by Next.js HMR.
+if (typeof globalThis.__datawizDnsOverride === 'undefined') {
+  try {
+    setServers(['8.8.8.8', '1.1.1.1', '8.8.4.4']);
+    globalThis.__datawizDnsOverride = true;
+    console.log('[mongo] DNS resolvers set to:', getServers().join(', '));
+  } catch (e) {
+    globalThis.__datawizDnsOverride = false;
+    console.warn('[mongo] dns.setServers failed:', e?.message || e);
+  }
+}
 
 const g = globalThis;
 if (!g.__datawizMongo) g.__datawizMongo = { client: null, promise: null };
@@ -31,11 +42,16 @@ async function getClient() {
   if (!g.__datawizMongo.promise) {
     g.__datawizMongo.promise = new MongoClient(URI, {
       maxPoolSize: 10,
-      serverSelectionTimeoutMS: 5000,
+      serverSelectionTimeoutMS: 8000,
+      // Force IPv4 lookups. Some Windows stacks return IPv6 SRV results
+      // that the local DNS can't resolve, which surfaces as ECONNREFUSED
+      // even when the override is otherwise working.
+      family: 4,
     })
       .connect()
       .then((c) => {
         g.__datawizMongo.client = c;
+        console.log('[mongo] connected to Atlas');
         return c;
       })
       .catch((e) => {

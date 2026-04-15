@@ -1,7 +1,7 @@
 'use client';
 import { memo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Sparkles, Lightbulb, X, ArrowRight, Loader2 } from 'lucide-react';
+import { Sparkles, Lightbulb, X, ArrowRight, Loader2, Lock } from 'lucide-react';
 import toast from 'react-hot-toast';
 import * as api from '@/lib/api';
 import ChartRenderer from './ChartRenderer';
@@ -91,21 +91,29 @@ function ChartCard({
       </div>
 
       {/* AI Review strip */}
-      <div className="px-4 py-3 border-t border-wiz-border/30 flex items-center justify-between gap-3">
+      <div className="px-4 py-3 border-t border-wiz-border/40 bg-wiz-bg/30 flex items-center justify-between gap-3">
         {footer ? <div className="flex-1 min-w-0">{footer}</div> : <div className="flex-1" />}
         <motion.button
           onClick={askReview}
-          disabled={loading}
-          whileHover={{ scale: loading ? 1 : 1.04 }}
+          disabled={loading || !dataset?.id}
+          whileHover={{ scale: loading || !dataset?.id ? 1 : 1.04 }}
           whileTap={{ scale: 0.96 }}
-          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-[13px] font-semibold font-body transition-all shrink-0 ${
-            loading
-              ? 'bg-wiz-accent/20 text-wiz-accent-light cursor-wait'
-              : 'bg-gradient-to-r from-wiz-accent-deep/90 to-wiz-accent/80 text-white shadow-md shadow-wiz-accent/20 hover:shadow-wiz-accent/40'
+          aria-label={!dataset?.id ? 'AI review unavailable — no dataset loaded' : 'Ask AI to review this chart'}
+          title={!dataset?.id ? 'Load a dataset to enable AI review' : undefined}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl t-body-sm font-semibold transition-all shrink-0 ${
+            !dataset?.id
+              ? 'bg-wiz-bg/60 text-wiz-dim border border-dashed border-wiz-border/70 cursor-not-allowed'
+              : loading
+                ? 'bg-wiz-accent/20 text-wiz-accent-light cursor-wait border border-wiz-accent/30'
+                : 'bg-gradient-to-r from-wiz-accent-deep to-wiz-accent text-white shadow-md shadow-wiz-accent/25 hover:shadow-wiz-accent/45 border border-transparent'
           } btn-press`}
         >
-          {loading ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
-          {loading ? 'Reviewing…' : 'AI Review'}
+          {!dataset?.id
+            ? <Lock size={13} aria-hidden="true" />
+            : loading
+              ? <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+              : <Sparkles size={14} aria-hidden="true" />}
+          {!dataset?.id ? 'AI Review' : loading ? 'Reviewing…' : 'AI Review'}
         </motion.button>
       </div>
 

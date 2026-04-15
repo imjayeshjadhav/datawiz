@@ -3,9 +3,11 @@ import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { LayoutDashboard, Database, TrendingUp, Sparkles } from 'lucide-react';
+import toast from 'react-hot-toast';
 import ChartCard from '@/components/ChartCard';
 import * as api from '@/lib/api';
 import { useDataset } from '../providers';
+import EmptyDatasetState from '@/components/EmptyDatasetState';
 
 export default function DashboardPage() {
   const { dataset, analysis } = useDataset();
@@ -18,23 +20,11 @@ export default function DashboardPage() {
     setLoading(true);
     api.getDashboard(dataset.id)
       .then(setDashboard)
-      .catch(console.error)
+      .catch((err) => toast.error(err.response?.data?.error || 'Failed to load dashboard'))
       .finally(() => setLoading(false));
   }, [dataset]);
 
-  if (!dataset || !analysis)
-    return (
-      <div className="flex flex-col items-center justify-center min-h-[60vh] text-wiz-muted">
-        <Database size={48} className="mb-4 opacity-30" />
-        <p className="text-base">No dataset loaded.</p>
-        <button
-          onClick={() => router.push('/')}
-          className="mt-3 text-wiz-accent text-base font-semibold hover:underline"
-        >
-          Upload
-        </button>
-      </div>
-    );
+  if (!dataset || !analysis) return <EmptyDatasetState page="dashboard" />;
 
   if (loading)
     return (
@@ -59,7 +49,7 @@ export default function DashboardPage() {
           <LayoutDashboard size={22} className="text-wiz-accent" />
           Auto-Generated Dashboard
         </h2>
-        <p className="text-[14px] text-wiz-muted font-body">
+        <p className="t-body text-wiz-muted">
           {dashboard.source === 'groq' ? 'Domain-aware AI recommendations' : 'Tableau-style recommendations'} for{' '}
           <span className="text-wiz-text font-mono">{dashboard.fileName}</span>
         </p>
@@ -102,7 +92,7 @@ export default function DashboardPage() {
               transition={{ delay: i * 0.08 }}
               className="p-5 rounded-2xl bg-wiz-surface/50 border border-wiz-border/40 card-lift"
             >
-              <p className="text-[12px] text-wiz-muted font-mono uppercase tracking-wider mb-2">
+              <p className="t-label text-wiz-muted mb-2">
                 {m.name}
               </p>
               <p className="text-3xl font-extrabold font-display text-wiz-text mb-1 tracking-tight">

@@ -63,7 +63,7 @@ def extract_stat_features(series: pd.Series) -> np.ndarray:
     null_ratio = series.isna().mean()
 
     numeric_parseable = pd.to_numeric(str_vals, errors="coerce").notna().mean()
-    int_parseable = pd.to_numeric(str_vals, errors="coerce").dropna().apply(float.is_integer).mean() if numeric_parseable > 0 else 0.0
+    int_parseable = pd.to_numeric(str_vals, errors="coerce").dropna().apply(lambda x: float(x).is_integer()).mean() if numeric_parseable > 0 else 0.0
     try:
         date_parseable = pd.to_datetime(str_vals, errors="coerce", format="mixed").notna().mean()
     except Exception:

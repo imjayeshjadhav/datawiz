@@ -64,9 +64,12 @@ def load(path: Path):
 
 
 def _encode_with_grad(encoder: SentenceTransformer, texts: List[str], device: str) -> torch.Tensor:
-    features = encoder.tokenize(texts)
-    features = {k: v.to(device) for k, v in features.items()}
-    out = encoder.forward(features)
+    transformer = encoder[0]
+    batch = transformer.tokenizer(
+        texts, padding=True, truncation=True, return_tensors="pt"
+    )
+    batch = {k: v.to(device) for k, v in batch.items() if hasattr(v, "to")}
+    out = encoder.forward(batch)
     emb = out["sentence_embedding"]
     emb = F.normalize(emb, p=2, dim=1)
     return emb
