@@ -1,0 +1,19 @@
+{"query": "show me revenue by region", "label": "bar"}
+{"query": "ranking of top 10 products by sales", "label": "horizontal_bar"}
+{"query": "stacked bar of sales by category and region", "label": "stacked_bar"}
+{"query": "trend of revenue over time", "label": "line"}
+{"query": "monthly growth of active users", "label": "line"}
+{"query": "cumulative sales over the year", "label": "area"}
+{"query": "combo chart of revenue and profit over months", "label": "combo"}
+{"query": "pie chart of market share by vendor", "label": "pie"}
+{"query": "donut of budget split by department", "label": "donut"}
+{"query": "treemap of expenses by category", "label": "treemap"}
+{"query": "funnel of conversion from visit to purchase", "label": "funnel"}
+{"query": "scatter of price vs rating", "label": "scatter"}
+{"query": "bubble chart of gdp vs life expectancy sized by population", "label": "bubble"}
+{"query": "heatmap of sales by region and product", "label": "heatmap"}
+{"query": "histogram of customer age distribution", "label": "histogram"}
+{"query": "radar chart comparing all metrics", "label": "radar"}
+{"query": "box plot of price by category", "label": "box_plot"}
+{"query": "grouped bar comparing 2023 and 2024 sales by region", "label": "grouped_bar"}
+{"query": "multi line of revenue and cost over time", "label": "multi_line"}

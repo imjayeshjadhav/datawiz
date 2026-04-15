@@ -21,5 +21,7 @@ export const applyClean = async (id, action, column, params) =>
   (await api.post(`/cleaning/${id}/apply`, { action, column, params })).data;
 export const autoClean = async (id) => (await api.post(`/cleaning/${id}/auto-clean`)).data;
 export const getDownloadUrl = (id) => `/api/cleaning/${id}/download`;
+export const reviewChart = async (datasetId, spec, chartData) =>
+  (await api.post('/chart-review', { datasetId, spec, chartData })).data;
 
 export default api;

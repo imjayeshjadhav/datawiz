@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useRouter } from 'next/navigation';
 import { Sparkles, Search, Database, X, Clock, Wand2, Lightbulb } from 'lucide-react';
 import toast from 'react-hot-toast';
-import ChartRenderer from '@/components/ChartRenderer';
+import ChartCard from '@/components/ChartCard';
 import * as api from '@/lib/api';
 import { useDataset } from '../providers';
 
@@ -21,12 +21,26 @@ export default function NLPPage() {
   useEffect(() => { if (dataset?.id) api.getSuggestions(dataset.id).then(r => setSuggestions(r.suggestions||[])).catch(()=>{}); }, [dataset]);
   useEffect(() => { inputRef.current?.focus(); }, []);
 
+  // Pick up charts pinned from the Wiz chat (sessionStorage + event).
+  useEffect(() => {
+    try {
+      const pending = JSON.parse(sessionStorage.getItem('wiz_pending_charts') || '[]');
+      if (pending.length) {
+        setCharts(p => [...pending, ...p]);
+        sessionStorage.removeItem('wiz_pending_charts');
+      }
+    } catch {}
+    const onPin = (e) => setCharts(p => [e.detail, ...p]);
+    window.addEventListener('wiz:pending-chart', onPin);
+    return () => window.removeEventListener('wiz:pending-chart', onPin);
+  }, []);
+
   const submit = async () => {
     if (!query.trim()||!dataset?.id) return;
     setLoading(true); const q = query.trim(); setQuery('');
     try {
       const r = await api.queryNLP(dataset.id, q);
-      setCharts(p => [{ ...r.spec, chartData:r.chartData, stackKeys:r.stackKeys, id:Date.now() }, ...p]);
+      setCharts(p => [{ ...r.spec, chartData:r.chartData, stackKeys:r.stackKeys, explanation: r.explanation, source: r.source, id:Date.now() }, ...p]);
       setHistory(p => [q,...p.filter(h=>h!==q)].slice(0,10));
     } catch { toast.error('Query failed'); } finally { setLoading(false); }
   };
@@ -65,13 +79,28 @@ export default function NLPPage() {
 
       <AnimatePresence><div className="grid grid-cols-1 lg:grid-cols-2 gap-5 mt-4">
         {charts.map(ch=>(
-          <motion.div key={ch.id} initial={{opacity:0,scale:0.92,y:20}} animate={{opacity:1,scale:1,y:0}} exit={{opacity:0,scale:0.95}} transition={{type:'spring',stiffness:300,damping:25}}
-            className="rounded-2xl bg-wiz-surface/40 border border-wiz-border/40 overflow-hidden group card-lift">
-            <div className="flex items-start justify-between px-5 py-3.5 border-b border-wiz-border/30">
-              <div className="flex-1 min-w-0"><p className="text-sm font-bold font-display text-wiz-text truncate">&quot;{ch.query}&quot;</p><p className="text-[10px] font-mono text-wiz-muted mt-0.5">{ch.x} × {ch.y} → {ch.type.replace('_',' ')} {ch.confidence?`· ${Math.round(ch.confidence*100)}%`:''}</p></div>
-              <div className="flex items-center gap-2 ml-3"><span className="px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold bg-wiz-emerald/10 text-wiz-emerald">NLP</span><button onClick={()=>setCharts(p=>p.filter(c=>c.id!==ch.id))} className="opacity-0 group-hover:opacity-100 p-1 rounded-lg hover:bg-wiz-bg/60 text-wiz-muted hover:text-wiz-rose transition-all"><X size={12}/></button></div>
-            </div>
-            <div className="px-3 py-4"><ChartRenderer spec={ch} chartData={ch.chartData} stackKeys={ch.stackKeys} height={280}/></div>
+          <motion.div key={ch.id} initial={{opacity:0,scale:0.92,y:20}} animate={{opacity:1,scale:1,y:0}} exit={{opacity:0,scale:0.95}} transition={{type:'spring',stiffness:300,damping:25}} className="group">
+            <ChartCard
+              spec={ch}
+              chartData={ch.chartData}
+              stackKeys={ch.stackKeys}
+              title={`"${ch.query}"`}
+              subtitle={`${ch.x} × ${ch.y}${ch.confidence?` · ${Math.round(ch.confidence*100)}% confidence`:''}`}
+              headerRight={
+                <button
+                  onClick={()=>setCharts(p=>p.filter(c=>c.id!==ch.id))}
+                  className="opacity-0 group-hover:opacity-100 p-1 rounded-lg hover:bg-wiz-bg/60 text-wiz-muted hover:text-wiz-rose transition-all"
+                >
+                  <X size={12}/>
+                </button>
+              }
+              footer={
+                ch.explanation ? (
+                  <p className="text-[10px] text-wiz-muted font-body italic line-clamp-1">{ch.explanation}</p>
+                ) : null
+              }
+              height={280}
+            />
           </motion.div>
         ))}
       </div></AnimatePresence>

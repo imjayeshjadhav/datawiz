@@ -1,11 +1,11 @@
 'use client';
-import { createContext, useCallback, useContext, useState } from 'react';
+import { createContext, useCallback, useContext, useState, useEffect } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Toaster } from 'react-hot-toast';
 import toast from 'react-hot-toast';
 import Header from '@/components/Header';
-import AIAssistant from '@/components/AIAssistant';
+import WizChat from '@/components/WizChat';
 import * as api from '@/lib/api';
 
 const DatasetContext = createContext(null);
@@ -20,8 +20,18 @@ export default function Providers({ children }) {
   const [dataset, setDataset] = useState(null);
   const [analysis, setAnalysis] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const router = useRouter();
   const pathname = usePathname();
+
+  // Persist chat open state
+  useEffect(() => {
+    const saved = typeof window !== 'undefined' && localStorage.getItem('wiz_chat_open');
+    if (saved === '1') setChatOpen(true);
+  }, []);
+  useEffect(() => {
+    if (typeof window !== 'undefined') localStorage.setItem('wiz_chat_open', chatOpen ? '1' : '0');
+  }, [chatOpen]);
 
   const handleUpload = useCallback(
     async (file) => {
@@ -69,7 +79,10 @@ export default function Providers({ children }) {
     <DatasetContext.Provider
       value={{ dataset, analysis, loading, handleUpload, handleReset, updateAnalysis }}
     >
-      <div className="mesh-bg noise min-h-screen flex flex-col relative">
+      <div
+        className="mesh-bg noise min-h-screen flex flex-col relative transition-[padding] duration-300 ease-out"
+        style={{ paddingRight: chatOpen ? 'min(440px, 100vw)' : '0px' }}
+      >
         <Header dataset={dataset} activeTab={activeTab} onTabChange={onTabChange} onReset={handleReset} />
 
         <AnimatePresence>
@@ -120,8 +133,16 @@ export default function Providers({ children }) {
           </AnimatePresence>
         </main>
 
-        <AIAssistant currentPage={activeTab} />
       </div>
+
+      <WizChat
+        isOpen={chatOpen}
+        setIsOpen={setChatOpen}
+        dataset={dataset}
+        analysis={analysis}
+        onReset={handleReset}
+        currentPage={pathname}
+      />
 
       <Toaster
         position="bottom-left"
