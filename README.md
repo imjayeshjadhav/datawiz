@@ -1,0 +1,2 @@
+# datawiz
+major
