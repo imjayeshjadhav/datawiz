@@ -1,0 +1,100 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  background: #060A13;
+  color: #F1F5F9;
+  font-family: 'DM Sans', system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+/* Scrollbar */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #1E293B; border-radius: 10px; }
+::-webkit-scrollbar-thumb:hover { background: #334155; }
+::selection { background: rgba(129,140,248,0.3); color: #fff; }
+
+/* Utilities */
+.gradient-text {
+  background: linear-gradient(135deg, #818CF8 0%, #34D399 50%, #FBBF24 100%);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+}
+.gradient-text-simple {
+  background: linear-gradient(135deg, #818CF8, #A78BFA);
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+}
+
+/* Glass morphism */
+.glass { background: rgba(12,18,32,0.7); backdrop-filter: blur(20px) saturate(180%); border: 1px solid rgba(30,41,59,0.6); }
+.glass-hover:hover { background: rgba(17,24,39,0.8); border-color: rgba(129,140,248,0.2); }
+
+/* Glow effects */
+.glow-accent { box-shadow: 0 0 30px rgba(129,140,248,0.12), 0 0 60px rgba(129,140,248,0.04); }
+.glow-emerald { box-shadow: 0 0 20px rgba(52,211,153,0.15); }
+.glow-sm { box-shadow: 0 0 15px rgba(129,140,248,0.1); }
+
+/* Mesh background */
+.mesh-bg {
+  position: relative;
+}
+.mesh-bg::before {
+  content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 0;
+  background:
+    radial-gradient(ellipse at 15% 15%, rgba(129,140,248,0.06) 0%, transparent 50%),
+    radial-gradient(ellipse at 85% 85%, rgba(52,211,153,0.04) 0%, transparent 50%),
+    radial-gradient(ellipse at 50% 50%, rgba(251,191,36,0.02) 0%, transparent 60%);
+}
+
+/* Noise overlay */
+.noise::after {
+  content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 9999; opacity: 0.018;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Spinner */
+@keyframes spin { to { transform: rotate(360deg); } }
+.spinner { border: 3px solid #1E293B; border-top-color: #818CF8; border-radius: 50%; animation: spin 0.7s linear infinite; }
+
+/* Card hover lift */
+.card-lift { transition: all 0.3s cubic-bezier(0.16,1,0.3,1); }
+.card-lift:hover { transform: translateY(-3px); box-shadow: 0 12px 40px rgba(0,0,0,0.3), 0 0 20px rgba(129,140,248,0.05); }
+
+/* Button press */
+.btn-press { transition: all 0.15s ease; }
+.btn-press:active { transform: scale(0.96); }
+
+/* Recharts */
+.recharts-text { fill: #64748B; font-family: 'JetBrains Mono', monospace; font-size: 11px; }
+.recharts-tooltip-wrapper { outline: none; }
+
+/* Animated gradient border */
+@property --angle { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+@keyframes borderSpin { to { --angle: 360deg; } }
+.gradient-border {
+  position: relative; border-radius: 16px; overflow: hidden;
+}
+.gradient-border::before {
+  content: ''; position: absolute; inset: -1px; border-radius: inherit; padding: 1px;
+  background: conic-gradient(from var(--angle, 0deg), #818CF8, #34D399, #FBBF24, #818CF8);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor; mask-composite: exclude;
+  animation: borderSpin 4s linear infinite;
+}
+
+/* Particles */
+@keyframes particleFloat {
+  0%,100% { transform: translate(0,0) scale(1); opacity: 0.3; }
+  25% { transform: translate(10px,-20px) scale(1.2); opacity: 0.6; }
+  50% { transform: translate(-5px,-35px) scale(0.8); opacity: 0.4; }
+  75% { transform: translate(15px,-15px) scale(1.1); opacity: 0.5; }
+}
+.particle {
+  position: absolute; width: 4px; height: 4px; border-radius: 50%;
+  background: rgba(129,140,248,0.4);
+  animation: particleFloat 6s ease-in-out infinite;
+}
