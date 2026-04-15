@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { datasets } from '@/lib/datasets';
+import { getDataset } from '@/lib/datasets';
 import ChartRecommender from '@/lib/chartRecommender';
 import { generateChartData } from '@/lib/chartDataGenerator';
 import { pyPost } from '@/lib/pythonBackend';
@@ -17,7 +17,7 @@ export const runtime = 'nodejs';
 //    is unreachable, so the dashboard never breaks.
 export async function GET(_req, { params }) {
   try {
-    const ds = datasets.get(params.id);
+    const ds = await getDataset(params.id);
     if (!ds) return NextResponse.json({ error: 'Dataset not found' }, { status: 404 });
 
     const valid = new Set(ds.analysis.columns.map(c => c.name));

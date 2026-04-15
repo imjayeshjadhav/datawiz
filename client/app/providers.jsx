@@ -57,6 +57,30 @@ export default function Providers({ children }) {
     [router]
   );
 
+  const loadDataset = useCallback(
+    async (id) => {
+      setLoading(true);
+      try {
+        const r = await api.loadDataset(id);
+        setDataset({
+          id: r.datasetId,
+          fileName: r.fileName,
+          fileSize: r.fileSize,
+          rowCount: r.rowCount,
+          columnCount: r.columnCount,
+        });
+        setAnalysis(r.analysis);
+        toast.success(`Loaded ${r.fileName}`);
+        router.push('/analysis');
+      } catch (err) {
+        toast.error(err.response?.data?.error || 'Failed to load dataset');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [router]
+  );
+
   const handleReset = useCallback(() => {
     if (dataset?.id) api.deleteDataset(dataset.id).catch(() => {});
     setDataset(null);
@@ -77,7 +101,7 @@ export default function Providers({ children }) {
 
   return (
     <DatasetContext.Provider
-      value={{ dataset, analysis, loading, handleUpload, handleReset, updateAnalysis }}
+      value={{ dataset, analysis, loading, handleUpload, handleReset, updateAnalysis, loadDataset }}
     >
       <div
         className="mesh-bg noise min-h-screen flex flex-col relative transition-[padding] duration-300 ease-out"

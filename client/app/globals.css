@@ -3,11 +3,13 @@
 @tailwind utilities;
 
 * { margin: 0; padding: 0; box-sizing: border-box; }
-html { scroll-behavior: smooth; }
+html { scroll-behavior: smooth; font-size: 16px; }
 body {
   background: #060A13;
   color: #F1F5F9;
   font-family: 'DM Sans', system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   overflow-x: hidden;
 }
@@ -67,7 +69,10 @@ body {
 .btn-press:active { transform: scale(0.96); }
 
 /* Recharts */
-.recharts-text { fill: #64748B; font-family: 'JetBrains Mono', monospace; font-size: 11px; }
+.recharts-text { fill: #94A3B8; font-family: 'JetBrains Mono', monospace; font-size: 13px; }
+.recharts-cartesian-axis-tick-value { font-size: 13px; }
+.recharts-legend-item-text { font-size: 13px !important; }
+.recharts-tooltip-wrapper { font-size: 13px; }
 .recharts-tooltip-wrapper { outline: none; }
 
 /* Animated gradient border */

@@ -78,8 +78,17 @@ class _IntentHead(nn.Module):
 class ChartIntentClassifier:
     def __init__(self, weights_path: str | None = None, device: str | None = None):
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        self.encoder = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2", device=self.device)
+
+        # If the user ran training with --finetune-encoder, a locally finetuned
+        # copy of MiniLM lives in weights/intent_encoder/. Prefer that over the
+        # vanilla HF checkpoint so inference uses the same representation the
+        # head was trained against.
+        local_encoder = Path(__file__).parent / "weights" / "intent_encoder"
+        encoder_src = str(local_encoder) if local_encoder.exists() else "sentence-transformers/all-MiniLM-L6-v2"
+        self.encoder = SentenceTransformer(encoder_src, device=self.device)
         self.encoder.eval()
+        self._encoder_finetuned = local_encoder.exists()
+
         self.classes = CHART_TYPES
         self.head = _IntentHead(num_classes=len(self.classes)).to(self.device)
         self._head_trained = False

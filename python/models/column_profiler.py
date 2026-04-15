@@ -122,8 +122,15 @@ class _ProfilerHead(nn.Module):
 class DeepColumnProfiler:
     def __init__(self, weights_path: str | None = None, device: str | None = None):
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        self.encoder = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2", device=self.device)
+
+        # Prefer a locally finetuned encoder from train_column_profiler.py
+        # --finetune-encoder if one exists.
+        local_encoder = Path(__file__).parent / "weights" / "column_encoder"
+        encoder_src = str(local_encoder) if local_encoder.exists() else "sentence-transformers/all-MiniLM-L6-v2"
+        self.encoder = SentenceTransformer(encoder_src, device=self.device)
         self.encoder.eval()
+        self._encoder_finetuned = local_encoder.exists()
+
         self.head = _ProfilerHead().to(self.device)
         self._trained = False
 

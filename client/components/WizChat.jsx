@@ -52,7 +52,7 @@ const ACTION_LABEL = (a) => {
   if (a.type === 'auto_clean') return 'Run Auto-Clean';
   if (a.type === 'download') return 'Download CSV';
   if (a.type === 'reset') return 'Reset dataset';
-  if (a.type === 'chart') return 'Pin to Prompt-to-Viz';
+  if (a.type === 'chart') return 'Open on dashboard';
   return a.type;
 };
 
@@ -63,10 +63,10 @@ function AssistantBubble({ msg, onAction }) {
       <Avatar />
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 mb-1.5">
-          <span className="text-[10px] font-mono font-bold text-wiz-accent tracking-wider uppercase">Wiz</span>
-          {!done && <span className="text-[9px] text-wiz-dim font-mono">typing…</span>}
+          <span className="text-[12px] font-mono font-bold text-wiz-accent tracking-wider uppercase">Wiz</span>
+          {!done && <span className="text-[11px] text-wiz-dim font-mono">typing…</span>}
         </div>
-        <div className="text-[13px] leading-relaxed text-wiz-text-secondary font-body whitespace-pre-wrap">
+        <div className="text-[14px] leading-relaxed text-wiz-text-secondary font-body whitespace-pre-wrap">
           {text}
           {!done && <span className="inline-block w-[2px] h-[12px] bg-wiz-accent ml-0.5 align-text-bottom animate-pulse-soft" />}
         </div>
@@ -102,9 +102,9 @@ function AssistantBubble({ msg, onAction }) {
                 <button
                   key={i}
                   onClick={() => onAction(a)}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-wiz-card/70 border border-wiz-border/40 text-[11px] text-wiz-text-secondary hover:text-wiz-accent-light hover:border-wiz-accent/30 hover:bg-wiz-accent/5 transition-all font-body btn-press"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-wiz-card/70 border border-wiz-border/40 text-[13px] text-wiz-text-secondary hover:text-wiz-accent-light hover:border-wiz-accent/30 hover:bg-wiz-accent/5 transition-all font-body btn-press"
                 >
-                  <Icon size={11} />
+                  <Icon size={13} />
                   {ACTION_LABEL(a)}
                 </button>
               );
@@ -119,7 +119,7 @@ function AssistantBubble({ msg, onAction }) {
 function UserBubble({ msg }) {
   return (
     <div className="flex justify-end">
-      <div className="max-w-[85%] px-3.5 py-2.5 rounded-2xl rounded-tr-md bg-wiz-accent/15 border border-wiz-accent/25 text-[13px] text-wiz-text font-body leading-relaxed whitespace-pre-wrap">
+      <div className="max-w-[85%] px-4 py-2.5 rounded-2xl rounded-tr-md bg-wiz-accent/15 border border-wiz-accent/25 text-[14px] text-wiz-text font-body leading-relaxed whitespace-pre-wrap">
         {msg.content}
       </div>
     </div>
@@ -171,44 +171,15 @@ export default function WizChat({ isOpen, setIsOpen, dataset, analysis, onReset 
     if (isOpen) setTimeout(() => inputRef.current?.focus(), 300);
   }, [isOpen]);
 
-  // Dynamic greeting: ask Groq for the opening line so even the first message
-  // is grounded in the user's live dataset.
+  // Local first-message greeting — no LLM round-trip for a static hello.
+  // The moment the user actually asks for something, /api/chat takes over
+  // and the response is fully grounded in their dataset.
   useEffect(() => {
-    if (!isOpen || messages.length > 0 || busy) return;
-    let cancelled = false;
-    (async () => {
-      setBusy(true);
-      try {
-        const reply = await think({
-          message: dataset
-            ? 'Greet me in one sentence and suggest what I could explore in my dataset right now. Do not call any tools.'
-            : 'Greet me in one sentence and tell me how to get started with DataWiz. Do not call any tools.',
-          history: [],
-          ctx: { dataset, analysis, pathname, recentCharts },
-        });
-        if (cancelled) return;
-        setMessages([{
-          id: 'greet',
-          role: 'assistant',
-          content: reply.text,
-          actions: reply.actions || [],
-          chart: reply.chart,
-        }]);
-      } catch {
-        if (cancelled) return;
-        setMessages([{
-          id: 'greet',
-          role: 'assistant',
-          content: dataset
-            ? `Ready when you are — ask anything about ${dataset.fileName}.`
-            : 'Ready when you are — upload a dataset to get started.',
-          actions: [],
-        }]);
-      } finally {
-        if (!cancelled) setBusy(false);
-      }
-    })();
-    return () => { cancelled = true; };
+    if (!isOpen || messages.length > 0) return;
+    const greeting = dataset
+      ? `${dataset.fileName} is loaded — ${dataset.rowCount?.toLocaleString() || 0} rows × ${dataset.columnCount || 0} columns. Ask for any chart in plain English.`
+      : 'Upload a CSV, Excel, or JSON file to get started. Then ask me for any chart in plain English.';
+    setMessages([{ id: 'greet', role: 'assistant', content: greeting, actions: [] }]);
   }, [isOpen, dataset]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const runAction = async (a) => {
@@ -248,16 +219,6 @@ export default function WizChat({ isOpen, setIsOpen, dataset, analysis, onReset 
     }
   };
 
-  // Labels shown on chip buttons for server-emitted actions.
-  const labelFor = (a) => {
-    if (a.label) return a.label;
-    if (a.type === 'navigate') return `Open ${a.to}`;
-    if (a.type === 'auto_clean') return 'Run Auto-Clean';
-    if (a.type === 'download') return 'Download CSV';
-    if (a.type === 'reset') return 'Reset dataset';
-    if (a.type === 'chart') return 'Pin to Prompt-to-Viz';
-    return a.type;
-  };
 
   const send = async (text) => {
     const content = (text ?? input).trim();
@@ -344,10 +305,10 @@ export default function WizChat({ isOpen, setIsOpen, dataset, analysis, onReset 
                   <Sparkles size={16} className="text-white" />
                 </div>
                 <div>
-                  <h3 className="text-[14px] font-extrabold font-display text-wiz-text leading-tight">WIZ AI</h3>
-                  <div className="flex items-center gap-1.5">
+                  <h3 className="text-[16px] font-extrabold font-display text-wiz-text leading-tight">WIZ AI</h3>
+                  <div className="flex items-center gap-1.5 mt-0.5">
                     <div className="w-1.5 h-1.5 rounded-full bg-wiz-emerald animate-pulse-soft" />
-                    <p className="text-[9px] font-mono text-wiz-muted tracking-wider uppercase">
+                    <p className="text-[11px] font-mono text-wiz-muted tracking-wider uppercase">
                       {dataset ? 'grounded in your data' : 'no dataset loaded'}
                     </p>
                   </div>
@@ -383,8 +344,8 @@ export default function WizChat({ isOpen, setIsOpen, dataset, analysis, onReset 
             {/* Starter prompts */}
             {messages.length <= 1 && !busy && (
               <div className="px-5 pb-3 shrink-0">
-                <p className="text-[9px] font-mono text-wiz-dim uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                  <Zap size={9} className="text-wiz-amber" />
+                <p className="text-[11px] font-mono text-wiz-dim uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                  <Zap size={12} className="text-wiz-amber" />
                   Try asking
                 </p>
                 <div className="flex flex-wrap gap-1.5">
@@ -392,7 +353,7 @@ export default function WizChat({ isOpen, setIsOpen, dataset, analysis, onReset 
                     <button
                       key={i}
                       onClick={() => send(s)}
-                      className="px-2.5 py-1.5 rounded-lg bg-wiz-card/60 border border-wiz-border/40 text-[11px] text-wiz-muted hover:text-wiz-accent-light hover:border-wiz-accent/30 transition-all font-body btn-press"
+                      className="px-3 py-1.5 rounded-lg bg-wiz-card/60 border border-wiz-border/40 text-[13px] text-wiz-muted hover:text-wiz-accent-light hover:border-wiz-accent/30 transition-all font-body btn-press"
                     >
                       {s}
                     </button>
@@ -411,21 +372,18 @@ export default function WizChat({ isOpen, setIsOpen, dataset, analysis, onReset 
                   onKeyDown={e => e.key === 'Enter' && send()}
                   placeholder={dataset ? 'Ask anything about your data…' : 'Ask WIZ anything…'}
                   disabled={busy}
-                  className="flex-1 bg-transparent border-none outline-none text-[13px] text-wiz-text placeholder:text-wiz-faint py-2.5 font-body"
+                  className="flex-1 bg-transparent border-none outline-none text-[15px] text-wiz-text placeholder:text-wiz-faint py-3 font-body"
                 />
                 <motion.button
                   onClick={() => send()}
                   disabled={busy || !input.trim()}
                   whileHover={{ scale: 1.06 }}
                   whileTap={{ scale: 0.94 }}
-                  className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all shrink-0 ${input.trim() && !busy ? 'bg-gradient-to-br from-wiz-accent-deep to-wiz-accent text-white shadow-lg shadow-wiz-accent/30' : 'bg-wiz-card text-wiz-dim cursor-not-allowed'}`}
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all shrink-0 ${input.trim() && !busy ? 'bg-gradient-to-br from-wiz-accent-deep to-wiz-accent text-white shadow-lg shadow-wiz-accent/30' : 'bg-wiz-card text-wiz-dim cursor-not-allowed'}`}
                 >
-                  <Send size={14} />
+                  <Send size={16} />
                 </motion.button>
               </div>
-              <p className="text-[9px] text-wiz-dim font-mono mt-2 text-center tracking-wider uppercase">
-                Grounded in your live dataset · Actions run on the page
-              </p>
             </div>
           </motion.aside>
         )}

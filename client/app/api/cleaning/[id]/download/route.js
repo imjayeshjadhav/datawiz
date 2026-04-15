@@ -1,9 +1,9 @@
-import { datasets } from '@/lib/datasets';
+import { getDataset } from '@/lib/datasets';
 
 export const runtime = 'nodejs';
 
 export async function GET(_req, { params }) {
-  const ds = datasets.get(params.id);
+  const ds = await getDataset(params.id);
   if (!ds) return new Response(JSON.stringify({ error: 'Dataset not found' }), { status: 404, headers: { 'Content-Type': 'application/json' } });
   const cols = Object.keys(ds.data[0] || {});
   const rows = ds.data.map((r) =>

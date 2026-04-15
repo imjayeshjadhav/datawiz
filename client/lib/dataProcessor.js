@@ -179,6 +179,20 @@ class DataProcessor {
     columns.filter(c => c.type === 'categorical' && c.stats?.nullCount > 0 && c.stats?.mode).forEach(col => { let c = 0; cleaned.forEach(r => { if (r[col.name] === null || r[col.name] === undefined || r[col.name] === '') { r[col.name] = col.stats.mode; c++; } }); if (c) log.push({ action: `Fill ${col.name} nulls with mode ("${col.stats.mode}")`, affected: c }); });
     // 5. Standardize casing
     columns.filter(c => c.type === 'categorical').forEach(col => { let c = 0; cleaned.forEach(r => { if (r[col.name] && r[col.name] !== '') { const t = String(r[col.name]).trim().replace(/\w\S*/g, w => w.charAt(0).toUpperCase() + w.substr(1).toLowerCase()); if (t !== String(r[col.name])) { r[col.name] = t; c++; } } }); if (c) log.push({ action: `Standardize casing in ${col.name}`, affected: c }); });
+    // 6. Cap numeric outliers at IQR fences (non-destructive — keeps row count)
+    columns.filter(c => c.type === 'numeric' && c.stats?.outlierCount > 0).forEach(col => {
+      const lo = col.stats.lowerFence, hi = col.stats.upperFence;
+      if (lo == null || hi == null || !isFinite(lo) || !isFinite(hi) || lo === hi) return;
+      let c = 0;
+      cleaned.forEach(r => {
+        const v = Number(r[col.name]);
+        if (!isNaN(v)) {
+          if (v < lo) { r[col.name] = lo; c++; }
+          else if (v > hi) { r[col.name] = hi; c++; }
+        }
+      });
+      if (c) log.push({ action: `Cap ${col.name} outliers to [${lo}, ${hi}]`, affected: c });
+    });
     return { data: cleaned, log, originalCount: data.length, cleanedCount: cleaned.length };
   }
 

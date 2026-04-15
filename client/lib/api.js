@@ -7,6 +7,9 @@ export const uploadFile = async (file) => {
   fd.append('file', file);
   return (await api.post('/upload', fd, { headers: { 'Content-Type': 'multipart/form-data' } })).data;
 };
+export const listDatasets = async () => (await api.get('/datasets')).data;
+export const loadDataset = async (id) => (await api.get(`/datasets/${id}`)).data;
+export const removeDataset = async (id) => (await api.delete(`/datasets/${id}`)).data;
 export const getDatasetData = async (id, page = 1, limit = 100) =>
   (await api.get(`/upload/${id}/data`, { params: { page, limit } })).data;
 export const deleteDataset = async (id) => (await api.delete(`/upload/${id}`)).data;

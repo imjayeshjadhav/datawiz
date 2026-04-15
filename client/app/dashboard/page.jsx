@@ -26,10 +26,10 @@ export default function DashboardPage() {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] text-wiz-muted">
         <Database size={48} className="mb-4 opacity-30" />
-        <p className="text-sm">No dataset loaded.</p>
+        <p className="text-base">No dataset loaded.</p>
         <button
           onClick={() => router.push('/')}
-          className="mt-3 text-wiz-accent text-sm font-semibold hover:underline"
+          className="mt-3 text-wiz-accent text-base font-semibold hover:underline"
         >
           Upload
         </button>
@@ -40,7 +40,7 @@ export default function DashboardPage() {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh]">
         <div className="spinner w-12 h-12 mb-4" />
-        <p className="text-sm text-wiz-muted font-mono">
+        <p className="text-base text-wiz-muted font-mono">
           Generating domain-aware dashboard…
         </p>
       </div>
@@ -55,11 +55,11 @@ export default function DashboardPage() {
         animate={{ opacity: 1, y: 0 }}
         className="mb-6"
       >
-        <h2 className="text-xl font-extrabold font-display text-wiz-text mb-1 flex items-center gap-2">
-          <LayoutDashboard size={20} className="text-wiz-accent" />
+        <h2 className="text-2xl font-extrabold font-display text-wiz-text mb-1 flex items-center gap-2">
+          <LayoutDashboard size={22} className="text-wiz-accent" />
           Auto-Generated Dashboard
         </h2>
-        <p className="text-sm text-wiz-muted font-body">
+        <p className="text-[14px] text-wiz-muted font-body">
           {dashboard.source === 'groq' ? 'Domain-aware AI recommendations' : 'Tableau-style recommendations'} for{' '}
           <span className="text-wiz-text font-mono">{dashboard.fileName}</span>
         </p>
@@ -78,12 +78,12 @@ export default function DashboardPage() {
             </div>
             <div className="flex-1 min-w-0">
               {dashboard.domain && (
-                <p className="text-[10px] font-mono text-wiz-accent-light font-bold tracking-wider uppercase mb-1">
+                <p className="text-[12px] font-mono text-wiz-accent-light font-bold tracking-wider uppercase mb-1.5">
                   Detected domain · {dashboard.domain}
                 </p>
               )}
               {dashboard.narrative && (
-                <p className="text-[12.5px] text-wiz-text-secondary font-body leading-relaxed">
+                <p className="text-[15px] text-wiz-text-secondary font-body leading-relaxed">
                   {dashboard.narrative}
                 </p>
               )}
@@ -102,7 +102,7 @@ export default function DashboardPage() {
               transition={{ delay: i * 0.08 }}
               className="p-5 rounded-2xl bg-wiz-surface/50 border border-wiz-border/40 card-lift"
             >
-              <p className="text-[10px] text-wiz-muted font-mono uppercase tracking-wider mb-2">
+              <p className="text-[12px] text-wiz-muted font-mono uppercase tracking-wider mb-2">
                 {m.name}
               </p>
               <p className="text-3xl font-extrabold font-display text-wiz-text mb-1 tracking-tight">
@@ -114,11 +114,11 @@ export default function DashboardPage() {
                       : m.value.toLocaleString()
                   : m.value}
               </p>
-              <p className="text-[10px] font-mono text-wiz-dim">
+              <p className="text-[12px] font-mono text-wiz-dim">
                 avg {m.mean} · range {m.min}–{m.max}
               </p>
               {m.reason && (
-                <p className="text-[10px] text-wiz-accent-light/80 font-body mt-1.5 italic leading-snug">
+                <p className="text-[13px] text-wiz-accent-light/80 font-body mt-2 italic leading-snug">
                   {m.reason}
                 </p>
               )}
@@ -145,7 +145,7 @@ export default function DashboardPage() {
               insight={chart.insight || chart.domain_value}
               footer={
                 chart.domain_value ? (
-                  <p className="text-[10px] text-wiz-muted font-body italic leading-snug line-clamp-1">
+                  <p className="text-[12px] text-wiz-muted font-body italic leading-snug line-clamp-1">
                     {chart.domain_value}
                   </p>
                 ) : null
@@ -162,8 +162,8 @@ export default function DashboardPage() {
         transition={{ delay: 1 }}
         className="mt-8 p-4 rounded-2xl glass text-center"
       >
-        <p className="text-xs text-wiz-muted font-body">
-          <TrendingUp size={12} className="inline mr-1.5 text-wiz-accent" />
+        <p className="text-[13px] text-wiz-muted font-body">
+          <TrendingUp size={14} className="inline mr-1.5 text-wiz-accent" />
           {dashboard.charts.length} visualizations from{' '}
           {dashboard.summary.rows.toLocaleString()} rows · powered by{' '}
           {dashboard.source === 'groq' ? 'Groq + RAG' : 'rule-based recommender'}

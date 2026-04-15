@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { datasets } from '@/lib/datasets';
+import { getDataset } from '@/lib/datasets';
 import NLPEngine from '@/lib/nlpEngine';
 import { generateChartData } from '@/lib/chartDataGenerator';
 import { pyPost } from '@/lib/pythonBackend';
@@ -13,7 +13,7 @@ export const runtime = 'nodejs';
 // hard-fails.
 export async function POST(req, { params }) {
   try {
-    const ds = datasets.get(params.id);
+    const ds = await getDataset(params.id);
     if (!ds) return NextResponse.json({ error: 'Dataset not found' }, { status: 404 });
     const body = await req.json();
     const query = body?.query?.trim();

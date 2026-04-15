@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { datasets } from '@/lib/datasets';
+import { getDataset } from '@/lib/datasets';
 import { pyPost } from '@/lib/pythonBackend';
 
 export const runtime = 'nodejs';
@@ -14,7 +14,7 @@ export async function POST(req) {
     if (!spec || !Array.isArray(chartData)) {
       return NextResponse.json({ error: 'spec and chartData required' }, { status: 400 });
     }
-    const ds = datasetId ? datasets.get(datasetId) : null;
+    const ds = datasetId ? await getDataset(datasetId) : null;
     const out = await pyPost('/review', {
       spec,
       chart_data: chartData,

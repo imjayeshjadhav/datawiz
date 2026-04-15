@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
-import { datasets } from '@/lib/datasets';
+import { getDataset } from '@/lib/datasets';
 
 export const runtime = 'nodejs';
 
 export async function GET(req, { params }) {
-  const ds = datasets.get(params.id);
+  const ds = await getDataset(params.id);
   if (!ds) return NextResponse.json({ error: 'Dataset not found' }, { status: 404 });
   const { searchParams } = new URL(req.url);
   const page = parseInt(searchParams.get('page')) || 1;

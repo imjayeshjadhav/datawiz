@@ -21,7 +21,13 @@ from __future__ import annotations
 
 import io
 import json
+import os
+from pathlib import Path
 from typing import Any, Dict, List, Optional
+
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).parent / ".env")
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, UploadFile, File
