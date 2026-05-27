@@ -12,6 +12,7 @@ form prose, no regex cleanup, no prompt injection of "return JSON only".
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 from typing import Any, Dict, List, Optional
@@ -68,10 +69,18 @@ class GroqClient:
             "authorization": f"Bearer {self.api_key}",
             "content-type": "application/json",
         }
-        r = await self._client.post(GROQ_URL, headers=headers, json=body)
-        if r.status_code >= 400:
-            raise GroqError(f"groq {r.status_code}: {r.text[:400]}")
-        return r.json()
+        last_exc: Exception | None = None
+        for attempt in range(3):
+            try:
+                r = await self._client.post(GROQ_URL, headers=headers, json=body)
+                if r.status_code >= 400:
+                    raise GroqError(f"groq {r.status_code}: {r.text[:400]}")
+                return r.json()
+            except httpx.ReadError as exc:
+                last_exc = exc
+                if attempt < 2:
+                    await asyncio.sleep(1 * (attempt + 1))
+        raise GroqError(f"groq request failed after 3 attempts: {last_exc}")
 
     async def chat_json(
         self,

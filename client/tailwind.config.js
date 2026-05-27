@@ -9,15 +9,15 @@ module.exports = {
     extend: {
       colors: {
         wiz: {
-          bg: '#060A13', surface: '#0C1220', card: '#111827', elevated: '#172033',
-          border: '#1E293B', 'border-light': '#2D3B54',
-          accent: '#818CF8', 'accent-deep': '#6366F1', 'accent-light': '#C7D2FE', 'accent-glow': 'rgba(129,140,248,0.12)',
+          bg: '#0C1221', surface: '#141D2E', card: '#1C2638', elevated: '#243044',
+          border: '#2E3D55', 'border-light': '#3D5070',
+          accent: '#818CF8', 'accent-deep': '#6366F1', 'accent-light': '#C7D2FE', 'accent-glow': 'rgba(129,140,248,0.15)',
           emerald: '#34D399', 'emerald-deep': '#10B981',
           amber: '#FBBF24', 'amber-deep': '#F59E0B',
           rose: '#FB7185', 'rose-deep': '#F43F5E',
           sky: '#38BDF8', 'sky-deep': '#0EA5E9',
           violet: '#A78BFA',
-          text: '#F1F5F9', 'text-secondary': '#CBD5E1', muted: '#94A3B8', dim: '#64748B', faint: '#334155',
+          text: '#F1F5F9', 'text-secondary': '#CBD5E1', muted: '#94A3B8', dim: '#7A8BA0', faint: '#405570',
         },
       },
       fontFamily: {

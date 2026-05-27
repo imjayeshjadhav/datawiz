@@ -63,9 +63,11 @@ class _IntentHead(nn.Module):
         super().__init__()
         self.net = nn.Sequential(
             nn.Linear(in_dim, 256),
+            nn.BatchNorm1d(256),
             nn.GELU(),
             nn.Dropout(0.2),
             nn.Linear(256, 128),
+            nn.BatchNorm1d(128),
             nn.GELU(),
             nn.Dropout(0.2),
             nn.Linear(128, num_classes),
@@ -85,7 +87,13 @@ class ChartIntentClassifier:
         # head was trained against.
         local_encoder = Path(__file__).parent / "weights" / "intent_encoder"
         encoder_src = str(local_encoder) if local_encoder.exists() else "sentence-transformers/all-MiniLM-L6-v2"
-        self.encoder = SentenceTransformer(encoder_src, device=self.device)
+        try:
+            self.encoder = SentenceTransformer(encoder_src, device=self.device)
+        except (OSError, RuntimeError):
+            # Network unreachable but model is in the HF cache — load offline
+            self.encoder = SentenceTransformer(
+                encoder_src, device=self.device, local_files_only=True
+            )
         self.encoder.eval()
         self._encoder_finetuned = local_encoder.exists()
 

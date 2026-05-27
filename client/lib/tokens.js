@@ -19,11 +19,12 @@ export const COLORS = {
   text: '#F1F5F9',
   textSecondary: '#CBD5E1',
   muted: '#94A3B8',
-  dim: '#64748B',
-  faint: '#334155',
-  border: '#1E293B',
-  surface: '#0C1220',
-  bg: '#060A13',
+  dim: '#7A8BA0',
+  faint: '#405570',
+  border: '#2E3D55',
+  surface: '#141D2E',
+  card: '#1C2638',
+  bg: '#0C1221',
 };
 
 // Ordered chart palette used by recharts via ChartRenderer.

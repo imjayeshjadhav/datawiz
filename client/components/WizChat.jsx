@@ -1,15 +1,17 @@
 'use client';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { usePathname, useRouter } from 'next/navigation';
 import {
-  Sparkles, Send, X, PanelRightClose, PanelRightOpen, ArrowRight,
-  Compass, Wand2, Wrench, Download, RotateCcw, BarChart3, Zap,
+  Sparkles, Send, X, MessageSquare, BarChart3, ArrowRight,
+  Compass, Wand2, Wrench, Download, RotateCcw, Zap, Layers,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import * as api from '@/lib/api';
 import { think } from '@/lib/chatBrain';
+import { generateChartData } from '@/lib/chartDataGenerator';
 import ChartCard from './ChartCard';
+import FieldBuilder from './FieldBuilder';
 
 const ACTION_ICON = {
   navigate: Compass,
@@ -27,7 +29,6 @@ function Avatar() {
   );
 }
 
-// Typewriter for assistant messages.
 function useTypewriter(text, speed = 10) {
   const [out, setOut] = useState('');
   const [done, setDone] = useState(false);
@@ -64,7 +65,7 @@ function AssistantBubble({ msg, onAction }) {
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 mb-1.5">
           <span className="text-[12px] font-mono font-bold text-wiz-accent tracking-wider uppercase">Wiz</span>
-          {!done && <span className="text-[11px] text-wiz-dim font-mono">typing…</span>}
+          {!done && <span className="text-[11px] text-wiz-dim font-mono">typing...</span>}
         </div>
         <div className="text-[14px] leading-relaxed text-wiz-text-secondary font-body whitespace-pre-wrap">
           {text}
@@ -82,7 +83,7 @@ function AssistantBubble({ msg, onAction }) {
               chartData={msg.chart.chartData}
               stackKeys={msg.chart.stackKeys}
               title={msg.chart.query || msg.chart.title}
-              subtitle={`${msg.chart.x || ''} × ${msg.chart.y || ''}`}
+              subtitle={`${msg.chart.x || ''} x ${msg.chart.y || ''}`}
               variant="ghost"
               height={200}
             />
@@ -126,7 +127,6 @@ function UserBubble({ msg }) {
   );
 }
 
-// Starter prompts are derived from the user's actual columns — not hardcoded.
 function deriveStarters(analysis) {
   const cols = analysis?.columns || [];
   if (!cols.length) {
@@ -145,8 +145,9 @@ function deriveStarters(analysis) {
   if (num.length >= 2) out.push(`Scatter of ${num[0]} vs ${num[1]}`);
   if (cat.length >= 2 && num[0]) out.push(`Heatmap of ${num[0]} by ${cat[0]} and ${cat[1]}`);
   if (num[0]) out.push(`Histogram of ${num[0]}`);
+  out.push('What issues does my data have?');
   out.push('Run Auto-Clean on my data');
-  out.push('Which columns have the most missing values?');
+  out.push('Suggest the best charts for my data');
   return out.slice(0, 6);
 }
 
@@ -155,36 +156,46 @@ export default function WizChat({ isOpen, setIsOpen, dataset, analysis, onReset 
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [recentCharts, setRecentCharts] = useState([]);
+  const [activeTab, setActiveTab] = useState('chat'); // 'chat' | 'builder'
   const scrollRef = useRef(null);
   const inputRef = useRef(null);
   const router = useRouter();
   const pathname = usePathname();
 
-  // Auto-scroll to newest message.
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, busy]);
 
-  // Focus input when opened.
   useEffect(() => {
     if (isOpen) setTimeout(() => inputRef.current?.focus(), 300);
   }, [isOpen]);
 
-  // Local first-message greeting — written exactly once per session.
-  // Previously this re-ran on every `isOpen` / `dataset` change and could
-  // push a second or third greeting on top of the conversation.
+  // Greeting + auto-guide after upload
   useEffect(() => {
     setMessages((prev) => {
       if (prev.length > 0) return prev;
-      const greeting = dataset
-        ? `${dataset.fileName} is loaded — ${dataset.rowCount?.toLocaleString() || 0} rows × ${dataset.columnCount || 0} columns. Ask for any chart in plain English.`
-        : 'Upload a CSV, Excel, or JSON file to get started. Then ask me for any chart in plain English.';
-      return [{ id: 'greet', role: 'assistant', content: greeting, actions: [] }];
+      if (dataset) {
+        const cols = analysis?.columns || [];
+        const numCount = cols.filter(c => c.type === 'numeric').length;
+        const catCount = cols.filter(c => c.type === 'categorical').length;
+        const quality = analysis?.summary?.qualityScore || 0;
+
+        let greeting = `${dataset.fileName} is loaded — ${dataset.rowCount?.toLocaleString() || 0} rows x ${dataset.columnCount || 0} columns.`;
+        greeting += `\n\nI found ${numCount} numeric and ${catCount} categorical columns.`;
+        if (quality < 90) {
+          greeting += ` Data quality is ${quality}% — I'd recommend running a cleaning pass first.`;
+        } else {
+          greeting += ` Data quality looks great at ${quality}%.`;
+        }
+        greeting += '\n\nYou can:\n- Ask me for any chart in plain English\n- Use the Chart Builder tab to drag-and-drop fields\n- Ask me to clean or analyze your data\n\nWhat would you like to explore?';
+
+        return [{ id: 'greet', role: 'assistant', content: greeting, actions: quality < 90 ? [{ type: 'navigate', to: '/cleaning', label: 'Review data quality' }] : [] }];
+      }
+      return [{ id: 'greet', role: 'assistant', content: 'Upload a CSV, Excel, or JSON file to get started. I\'ll analyze it and guide you through visualization and cleaning.\n\nI\'m your AI data assistant — the entire workflow runs through me.', actions: [] }];
     });
   }, [dataset?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Escape key closes the chat panel (when open).
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e) => {
@@ -195,17 +206,11 @@ export default function WizChat({ isOpen, setIsOpen, dataset, analysis, onReset 
   }, [isOpen, setIsOpen]);
 
   const runAction = async (a) => {
-    if (a.type === 'navigate' && a.to) {
-      router.push(a.to);
-      return;
-    }
-    if (a.type === 'reset') {
-      onReset?.();
-      return;
-    }
+    if (a.type === 'navigate' && a.to) { router.push(a.to); return; }
+    if (a.type === 'reset') { onReset?.(); return; }
     if (a.type === 'auto_clean') {
       if (!dataset?.id) return;
-      const tid = toast.loading('Running Auto-Clean…');
+      const tid = toast.loading('Running Auto-Clean...');
       try {
         await api.autoClean(dataset.id);
         toast.success('Auto-Clean complete', { id: tid });
@@ -215,25 +220,17 @@ export default function WizChat({ isOpen, setIsOpen, dataset, analysis, onReset 
       }
       return;
     }
-    if (a.type === 'download' && a.url) {
-      window.open(a.url, '_blank');
-      return;
-    }
-    if (a.type === 'chart') {
-      // The chart is already rendered inline in the chat bubble.
-      // Offer a quick jump to the dashboard for more context.
-      router.push('/dashboard');
-      return;
-    }
+    if (a.type === 'download' && a.url) { window.open(a.url, '_blank'); return; }
+    if (a.type === 'chart') { router.push('/dashboard'); return; }
   };
-
 
   const send = async (text) => {
     const content = (text ?? input).trim();
     if (!content || busy) return;
     setInput('');
+    // Switch to chat tab when sending a message
+    setActiveTab('chat');
     const userMsg = { id: Date.now(), role: 'user', content };
-    // Build the history we send to Groq from the existing messages.
     const history = messages
       .filter(m => m.role === 'user' || m.role === 'assistant')
       .map(m => ({ role: m.role, content: m.content }));
@@ -261,13 +258,8 @@ export default function WizChat({ isOpen, setIsOpen, dataset, analysis, onReset 
         ].slice(-10));
       }
 
-      // Only auto-run safe navigation. Destructive actions (auto_clean,
-      // reset, download) and chart pinning stay as clickable chips so the
-      // user retains control. Prevents "I asked a question, why did my
-      // data just change?" surprises.
       for (const a of (reply.actions || [])) {
         if (a.type === 'navigate') {
-          // eslint-disable-next-line no-await-in-loop
           await runAction(a);
         }
       }
@@ -283,120 +275,204 @@ export default function WizChat({ isOpen, setIsOpen, dataset, analysis, onReset 
     }
   };
 
+  // Handle chart generation from FieldBuilder
+  const handleBuilderChart = useCallback(async (spec) => {
+    setActiveTab('chat');
+    const queryLabel = `${spec.type.replace('_', ' ')}: ${spec.title || `${spec.x || ''} vs ${spec.y || ''}`}`;
+
+    // Add a user-like message showing what was built
+    setMessages(prev => [...prev, {
+      id: Date.now(),
+      role: 'user',
+      content: `[Chart Builder] Generate: ${queryLabel}`,
+    }]);
+
+    setBusy(true);
+    try {
+      // Try to get chart data via the API if we have a dataset
+      if (dataset?.id) {
+        const dataResp = await api.getDatasetData(dataset.id, 1, 5000);
+        const rawData = dataResp?.data || [];
+        const columns = analysis?.columns || [];
+        const chartData = generateChartData(spec, rawData, columns);
+        const stackKeys = chartData?._stackKeys;
+
+        const chart = {
+          ...spec,
+          chartData: Array.isArray(chartData) ? chartData : [],
+          stackKeys,
+          query: queryLabel,
+        };
+
+        // Get a narrative from the AI
+        const reply = await think({
+          message: `I just built a ${spec.type} chart showing ${spec.title || queryLabel}. Give me a brief insight about what this visualization reveals. Keep it to 1-2 sentences.`,
+          history: [],
+          ctx: { dataset, analysis, pathname, recentCharts },
+        });
+
+        setMessages(prev => [...prev, {
+          id: Date.now() + 1,
+          role: 'assistant',
+          content: reply.text || `Here's your ${spec.type.replace('_', ' ')} chart. ${spec.reason || ''}`,
+          actions: [],
+          chart,
+        }]);
+
+        setRecentCharts(prev => [...prev, { type: spec.type, x: spec.x, y: spec.y, query: queryLabel }].slice(-10));
+      }
+    } catch (e) {
+      setMessages(prev => [...prev, {
+        id: Date.now() + 2,
+        role: 'assistant',
+        content: `Could not generate chart: ${e.message || 'unknown error'}. Try asking in natural language instead.`,
+        actions: [],
+      }]);
+    } finally {
+      setBusy(false);
+    }
+  }, [dataset, analysis, pathname, recentCharts]);
+
   const starterPrompts = useMemo(() => deriveStarters(analysis), [analysis]);
 
+  if (!isOpen) return null;
+
   return (
-    <>
-      {/* Toggle handle — always visible, pinned to right edge */}
-      <motion.button
-        onClick={() => setIsOpen(v => !v)}
-        className="fixed top-1/2 -translate-y-1/2 right-0 z-40 h-24 w-8 rounded-l-2xl bg-gradient-to-b from-wiz-accent-deep to-wiz-accent text-white shadow-xl shadow-wiz-accent/30 flex items-center justify-center border-l border-t border-b border-wiz-accent/40 hover:w-9 transition-all"
-        whileTap={{ scale: 0.95 }}
-        animate={{ x: isOpen ? 0 : 0 }}
-      >
-        {isOpen ? <PanelRightClose size={16} /> : <PanelRightOpen size={16} />}
-      </motion.button>
-
-      <AnimatePresence>
-        {isOpen && (
-          <motion.aside
-            key="wizchat"
-            initial={{ x: '100%' }}
-            animate={{ x: 0 }}
-            exit={{ x: '100%' }}
-            transition={{ type: 'spring', stiffness: 260, damping: 32 }}
-            className="fixed top-0 right-0 h-screen w-full sm:w-[440px] z-30 flex flex-col glass border-l border-wiz-border/50 shadow-2xl shadow-black/50"
-          >
-            {/* Header */}
-            <div className="px-5 py-4 border-b border-wiz-border/40 flex items-center justify-between shrink-0">
-              <div className="flex items-center gap-3">
-                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-wiz-accent to-wiz-emerald flex items-center justify-center shadow-lg shadow-wiz-accent/30">
-                  <Sparkles size={16} className="text-white" />
-                </div>
-                <div>
-                  <h3 className="text-[16px] font-extrabold font-display text-wiz-text leading-tight">WIZ AI</h3>
-                  <div className="flex items-center gap-1.5 mt-0.5">
-                    <div className="w-1.5 h-1.5 rounded-full bg-wiz-emerald animate-pulse-soft" />
-                    <p className="text-[11px] font-mono text-wiz-muted tracking-wider uppercase">
-                      {dataset ? 'grounded in your data' : 'no dataset loaded'}
-                    </p>
-                  </div>
-                </div>
-              </div>
-              <button
-                onClick={() => setIsOpen(false)}
-                className="p-1.5 rounded-lg text-wiz-muted hover:text-wiz-text hover:bg-wiz-card/60 transition-colors"
-              >
-                <X size={16} />
-              </button>
+    <motion.aside
+      initial={{ width: 0, opacity: 0 }}
+      animate={{ width: '50%', opacity: 1 }}
+      exit={{ width: 0, opacity: 0 }}
+      transition={{ type: 'spring', stiffness: 260, damping: 32 }}
+      className="h-full flex flex-col border-l border-wiz-border/50 bg-wiz-bg/95 backdrop-blur-xl relative shrink-0"
+      style={{ overflowX: 'clip' }}
+    >
+      {/* Header with tabs */}
+      <div className="px-4 py-3 border-b border-wiz-border/40 shrink-0">
+        <div className="flex items-center justify-between mb-3">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-wiz-accent to-wiz-emerald flex items-center justify-center shadow-lg shadow-wiz-accent/30">
+              <Sparkles size={14} className="text-white" />
             </div>
-
-            {/* Messages */}
-            <div ref={scrollRef} className="flex-1 overflow-y-auto px-5 py-5 space-y-5 min-h-0">
-              {messages.map(m =>
-                m.role === 'user'
-                  ? <UserBubble key={m.id} msg={m} />
-                  : <AssistantBubble key={m.id} msg={m} onAction={runAction} />
-              )}
-              {busy && (
-                <div className="flex gap-3">
-                  <Avatar />
-                  <div className="flex items-center gap-1 pt-2">
-                    <span className="w-1.5 h-1.5 rounded-full bg-wiz-accent/70 animate-bounce" style={{ animationDelay: '0ms' }} />
-                    <span className="w-1.5 h-1.5 rounded-full bg-wiz-accent/70 animate-bounce" style={{ animationDelay: '120ms' }} />
-                    <span className="w-1.5 h-1.5 rounded-full bg-wiz-accent/70 animate-bounce" style={{ animationDelay: '240ms' }} />
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Starter prompts — always available, scrollable strip */}
-            {!busy && starterPrompts.length > 0 && (
-              <div className="px-5 pb-3 shrink-0 border-t border-wiz-border/30 pt-3">
-                <p className="text-[11px] font-mono text-wiz-dim uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                  <Zap size={12} className="text-wiz-amber" aria-hidden="true" />
-                  {messages.length <= 1 ? 'Try asking' : 'Quick prompts'}
+            <div>
+              <h3 className="text-[15px] font-extrabold font-display text-wiz-text leading-tight">WIZ AI</h3>
+              <div className="flex items-center gap-1.5">
+                <div className="w-1.5 h-1.5 rounded-full bg-wiz-emerald animate-pulse-soft" />
+                <p className="text-[10px] font-mono text-wiz-muted tracking-wider uppercase">
+                  {dataset ? 'grounded in your data' : 'no dataset loaded'}
                 </p>
-                <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-thin">
-                  {starterPrompts.map((s, i) => (
-                    <button
-                      key={i}
-                      onClick={() => send(s)}
-                      className="shrink-0 px-3 py-1.5 rounded-lg bg-wiz-card/60 border border-wiz-border/40 text-[13px] text-wiz-muted hover:text-wiz-accent-light hover:border-wiz-accent/30 transition-all font-body btn-press whitespace-nowrap"
-                    >
-                      {s}
-                    </button>
-                  ))}
+              </div>
+            </div>
+          </div>
+          <button
+            onClick={() => setIsOpen(false)}
+            className="p-1.5 rounded-lg text-wiz-muted hover:text-wiz-text hover:bg-wiz-card/60 transition-colors"
+          >
+            <X size={16} />
+          </button>
+        </div>
+
+        {/* Tab switcher */}
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-wiz-surface/60 border border-wiz-border/30">
+          <button
+            onClick={() => setActiveTab('chat')}
+            className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-semibold transition-all ${
+              activeTab === 'chat'
+                ? 'bg-wiz-accent/15 text-wiz-accent-light border border-wiz-accent/25'
+                : 'text-wiz-muted hover:text-wiz-text-secondary border border-transparent'
+            }`}
+          >
+            <MessageSquare size={13} />
+            Chat
+          </button>
+          <button
+            onClick={() => setActiveTab('builder')}
+            className={`flex-1 flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-semibold transition-all ${
+              activeTab === 'builder'
+                ? 'bg-wiz-accent/15 text-wiz-accent-light border border-wiz-accent/25'
+                : 'text-wiz-muted hover:text-wiz-text-secondary border border-transparent'
+            }`}
+          >
+            <Layers size={13} />
+            Chart Builder
+          </button>
+        </div>
+      </div>
+
+      {/* Tab content */}
+      {activeTab === 'chat' ? (
+        <div className="flex-1 flex flex-col min-h-0">
+          {/* Messages */}
+          <div ref={scrollRef} className="flex-1 overflow-y-auto px-4 py-4 space-y-5 min-h-0">
+            {messages.map(m =>
+              m.role === 'user'
+                ? <UserBubble key={m.id} msg={m} />
+                : <AssistantBubble key={m.id} msg={m} onAction={runAction} />
+            )}
+            {busy && (
+              <div className="flex gap-3">
+                <Avatar />
+                <div className="flex items-center gap-1 pt-2">
+                  <span className="w-1.5 h-1.5 rounded-full bg-wiz-accent/70 animate-bounce" style={{ animationDelay: '0ms' }} />
+                  <span className="w-1.5 h-1.5 rounded-full bg-wiz-accent/70 animate-bounce" style={{ animationDelay: '120ms' }} />
+                  <span className="w-1.5 h-1.5 rounded-full bg-wiz-accent/70 animate-bounce" style={{ animationDelay: '240ms' }} />
                 </div>
               </div>
             )}
+          </div>
 
-            {/* Input */}
-            <div className="px-5 py-4 border-t border-wiz-border/40 shrink-0">
-              <div className={`flex items-center gap-2 px-3 py-1 rounded-2xl border-2 transition-all ${busy ? 'border-wiz-accent/40 glow-sm' : 'border-wiz-border/50 focus-within:border-wiz-accent/40 focus-within:glow-sm'} bg-wiz-bg/60`}>
-                <input
-                  ref={inputRef}
-                  value={input}
-                  onChange={e => setInput(e.target.value)}
-                  onKeyDown={e => e.key === 'Enter' && send()}
-                  placeholder={dataset ? 'Ask anything about your data…' : 'Ask WIZ anything…'}
-                  disabled={busy}
-                  className="flex-1 bg-transparent border-none outline-none text-[15px] text-wiz-text placeholder:text-wiz-faint py-3 font-body"
-                />
-                <motion.button
-                  onClick={() => send()}
-                  disabled={busy || !input.trim()}
-                  whileHover={{ scale: 1.06 }}
-                  whileTap={{ scale: 0.94 }}
-                  className={`w-10 h-10 rounded-xl flex items-center justify-center transition-all shrink-0 ${input.trim() && !busy ? 'bg-gradient-to-br from-wiz-accent-deep to-wiz-accent text-white shadow-lg shadow-wiz-accent/30' : 'bg-wiz-card text-wiz-dim cursor-not-allowed'}`}
-                >
-                  <Send size={16} />
-                </motion.button>
+          {/* Starter prompts */}
+          {!busy && starterPrompts.length > 0 && (
+            <div className="px-4 pb-2 shrink-0 border-t border-wiz-border/30 pt-2">
+              <p className="text-[11px] font-mono text-wiz-dim uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+                <Zap size={12} className="text-wiz-amber" aria-hidden="true" />
+                {messages.length <= 1 ? 'Try asking' : 'Quick prompts'}
+              </p>
+              <div className="flex gap-1.5 overflow-x-auto pb-1 -mx-1 px-1 scrollbar-thin">
+                {starterPrompts.map((s, i) => (
+                  <button
+                    key={i}
+                    onClick={() => send(s)}
+                    className="shrink-0 px-3 py-1.5 rounded-lg bg-wiz-card/60 border border-wiz-border/40 text-[12px] text-wiz-muted hover:text-wiz-accent-light hover:border-wiz-accent/30 transition-all font-body btn-press whitespace-nowrap"
+                  >
+                    {s}
+                  </button>
+                ))}
               </div>
             </div>
-          </motion.aside>
-        )}
-      </AnimatePresence>
-    </>
+          )}
+
+          {/* Input */}
+          <div className="px-4 py-3 border-t border-wiz-border/40 shrink-0">
+            <div className={`flex items-center gap-2 px-3 py-1 rounded-2xl border-2 transition-all ${busy ? 'border-wiz-accent/40 glow-sm' : 'border-wiz-border/50 focus-within:border-wiz-accent/40 focus-within:glow-sm'} bg-wiz-bg/60`}>
+              <input
+                ref={inputRef}
+                value={input}
+                onChange={e => setInput(e.target.value)}
+                onKeyDown={e => e.key === 'Enter' && send()}
+                placeholder={dataset ? 'Ask anything about your data...' : 'Ask WIZ anything...'}
+                disabled={busy}
+                className="flex-1 bg-transparent border-none outline-none text-[14px] text-wiz-text placeholder:text-wiz-faint py-2.5 font-body"
+              />
+              <motion.button
+                onClick={() => send()}
+                disabled={busy || !input.trim()}
+                whileHover={{ scale: 1.06 }}
+                whileTap={{ scale: 0.94 }}
+                className={`w-9 h-9 rounded-xl flex items-center justify-center transition-all shrink-0 ${input.trim() && !busy ? 'bg-gradient-to-br from-wiz-accent-deep to-wiz-accent text-white shadow-lg shadow-wiz-accent/30' : 'bg-wiz-card text-wiz-dim cursor-not-allowed'}`}
+              >
+                <Send size={15} />
+              </motion.button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        /* Builder tab */
+        <FieldBuilder
+          analysis={analysis}
+          dataset={dataset}
+          onGenerateChart={handleBuilderChart}
+        />
+      )}
+    </motion.aside>
   );
 }

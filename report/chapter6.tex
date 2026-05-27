@@ -1,0 +1,107 @@
+\newpage
+\chapter{Conclusion and Future Work}
+
+\section{Summary of the Project}
+
+DataWiz set out to answer a straightforward question: can a non-technical user get a meaningful chart from their data without learning a visualization tool? After a full development cycle, the answer is yes — with some important caveats about the boundaries of what the system can currently handle.
+
+The platform accepts CSV, TSV, Excel, and JSON files up to 50 MB. It profiles every column automatically, runs a six-step cleaning pipeline at upload time, stores the cleaned dataset in MongoDB Atlas, and presents the user with a detailed analysis page showing column statistics, correlations, and a data preview. The auto-generated dashboard uses a domain-aware recommender that infers the dataset's subject area and returns charts tailored to it. The cleaning page shows detected quality issues with per-issue fix buttons and a one-click auto-clean option. The WizChat side panel accepts natural-language queries and returns charts inline in the conversation, with a typewriter-animated reply and action buttons for navigation and cleaning.
+
+The core technical contribution is the three-attempt cascade for chart generation: a trained deep-learning pipeline (Python backend), a rule-based NLP engine (JavaScript fallback), and a chart recommender (last-resort fallback). This cascade ensures the system always produces a useful chart for any query when a dataset is loaded, regardless of whether the Python backend is available or the query is well-formed. The language model is used only for narration, which keeps the system fast, predictable, and cost-efficient.
+
+\section{Contributions}
+
+The project makes the following contributions:
+
+\textbf{Architecture.} A clean separation between chart selection (ML models) and chart narration (language model) that addresses the reliability and cost problems of LLM-first visualization tools.
+
+\textbf{Column profiler.} A fusion model combining 20-dimensional statistical features with sentence-transformer semantic embeddings, capable of classifying columns into six types including the difficult identifier and boolean classes.
+
+\textbf{Intent classifier.} A fine-tunable MLP head on top of a frozen sentence-transformer encoder, supporting 18 chart types with inverse-frequency class weighting and stratified training splits.
+
+\textbf{Semantic column matcher.} A cosine-similarity-based matcher that resolves synonyms between user queries and dataset column names, handling cases that regex-based matchers miss.
+
+\textbf{Domain-aware dashboard.} A Groq-powered recommender that infers the dataset's domain from the column profile and returns charts with domain-specific reasons and insights.
+
+\textbf{Auto-clean pipeline.} A six-step cleaning pipeline that runs automatically at upload time and handles the most common data quality issues without user intervention.
+
+\textbf{Chart Builder.} A drag-and-drop field builder that provides an alternative to natural-language queries for users who prefer a more structured interaction model.
+
+\textbf{Export capabilities.} PNG and CSV export for every chart, implemented without any server-side rendering.
+
+\section{Lessons Learned}
+
+\subsection{The Language Model Should Have a Narrow Role}
+
+The most important lesson from this project is that language models are most useful when their role is tightly constrained. Early prototypes of DataWiz used the language model to both interpret the query and select the chart type. The results were inconsistent: the same query would produce different chart types on different runs, and the model would occasionally hallucinate column names that did not exist in the dataset. Moving chart selection to the ML layer and restricting the language model to narration eliminated both problems.
+
+This lesson generalizes beyond visualization tools. In any system where the output must be deterministic and verifiable, the language model should be used only for the parts of the output that are inherently linguistic — the parts where fluency and naturalness matter more than correctness.
+
+\subsection{Data Persistence Changes the User Experience}
+
+Before MongoDB was integrated, the application lost all state on every server restart. Users had to re-upload their files every time they returned to the application. Adding MongoDB persistence transformed the experience: users could upload a file once, close the browser, and return days later to find their dataset, analysis, and cleaning report exactly as they left them. The saved datasets library became one of the most-used features of the application.
+
+This lesson is about the difference between a demo and a product. A demo can get away with in-memory state. A product needs persistence, and adding it early in the development process is much easier than retrofitting it later.
+
+\subsection{Fallbacks Are Not Optional}
+
+The three-attempt cascade for chart generation was added after observing that the Python backend was frequently unavailable during development (network issues, model loading time, port conflicts). Without fallbacks, the chatbot would return an error for every chart request when the Python backend was down. With fallbacks, the chatbot always returns a chart, even if it is not the most accurate one.
+
+This lesson applies to any system that depends on external services. Every external dependency should have a fallback, and the fallback should be good enough to be useful on its own.
+
+\subsection{The Cleaning Pipeline Should Run at Upload Time}
+
+Early versions of DataWiz presented the cleaning page as a separate step that the user had to visit before the analysis and dashboard would be meaningful. Users consistently skipped this step, leading to charts with misleading aggregations caused by missing values and outliers. Moving the cleaning pipeline to the upload step — so the data is always clean before the user sees it — eliminated this problem.
+
+The tradeoff is that the user loses visibility into what was changed. The cleaning report (shown on the cleaning page) addresses this by listing every operation that was applied and how many rows were affected.
+
+\section{Future Work}
+
+\subsection{Larger Training Datasets}
+
+The intent classifier and column profiler were trained on relatively small datasets. The most impactful improvement would be to collect a larger, more diverse training dataset covering more domains, more query styles, and more column naming conventions. The NVBench dataset (\texttt{python/data/raw/NVBench.json}), which contains natural-language queries paired with visualization specifications from a large corpus of real-world charts, is a promising source of additional training data. The \texttt{build\_nvbench\_intent\_dataset.py} script in the data directory was written to extract intent labels from this dataset, but the full training run has not yet been completed.
+
+\subsection{Voice Input}
+
+Adding voice input to the chatbot would make DataWiz accessible to users who find typing slow or difficult. The Web Speech API provides browser-native speech recognition that could be integrated into the WizChat component with minimal changes. The recognized text would be passed to the existing send function, so no changes to the backend would be required.
+
+The main challenge with voice input is handling the noise and ambiguity of spoken language. Spoken queries tend to be less precise than typed queries (``uh, show me like, the sales by region or something''), which would require the intent classifier and semantic column matcher to be more robust to filler words and hedging language.
+
+\subsection{User-Pinned Dashboard}
+
+Currently, the dashboard is regenerated every time the user visits the dashboard page. There is no way to save a specific set of charts or arrange them in a custom layout. Adding a pinning mechanism — where the user can click a pin button on any chart to add it to a personal dashboard — would make DataWiz more useful for recurring analysis tasks.
+
+The implementation would require a new MongoDB collection for pinned charts, a new API route for saving and loading pins, and a new dashboard page that renders the pinned charts in a user-defined layout. The chart specifications and aggregated data would be stored alongside the pin, so the charts can be rendered without re-running the aggregation.
+
+\subsection{Real-Time Data Streams}
+
+The current implementation only supports static file uploads. Many real-world use cases involve data that changes over time: sales figures updated daily, sensor readings arriving every minute, social media metrics refreshed hourly. Adding support for real-time data streams would require a polling or WebSocket mechanism to fetch new data at regular intervals and update the charts accordingly.
+
+A practical first step would be to support URL-based data sources: the user provides a URL pointing to a CSV or JSON endpoint, and DataWiz fetches and re-profiles the data on a configurable schedule. This would cover a large fraction of real-world use cases without requiring a full streaming infrastructure.
+
+\subsection{Multi-Dataset Analysis}
+
+DataWiz currently analyzes one dataset at a time. Many analytical questions require joining or comparing data from multiple sources: comparing this year's sales to last year's, joining customer data with transaction data, or correlating weather data with energy consumption. Adding multi-dataset support would require a join interface, a schema alignment step to match columns across datasets, and updates to the chart generation pipeline to handle joined data.
+
+\subsection{Collaborative Features}
+
+DataWiz is currently a single-user application. Adding user accounts, shared datasets, and collaborative annotations would make it useful for teams. A user could upload a dataset, share a link with a colleague, and both users could ask questions and generate charts from the same data. The MongoDB document model is well-suited for this: adding a \texttt{userId} field to the dataset document and a simple authentication layer would be sufficient for a basic multi-user implementation.
+
+\subsection{Explainability}
+
+When the system generates a chart, it does not explain why it chose that chart type over the alternatives. Adding an explainability layer — showing the user the confidence scores for the top-3 chart type predictions and the relevance scores for the matched columns — would help users understand and trust the system's decisions. This information is already computed by the ML pipeline; it just needs to be surfaced in the UI.
+
+\subsection{Accessibility Improvements}
+
+The current implementation includes basic accessibility features: ARIA labels on interactive elements, keyboard navigation for the chat panel (Escape to close), and sufficient color contrast in the design system. Future work should include a full accessibility audit, screen reader testing, and support for high-contrast mode.
+
+\section{Closing Remarks}
+
+DataWiz demonstrates that it is possible to build a useful, reliable data visualization tool that requires no technical knowledge from the user. The key insight is that the language model and the ML models have complementary strengths: the language model is good at writing fluent, natural text; the ML models are good at making fast, consistent, auditable decisions. Using each for what it does best produces a system that is more reliable than either alone.
+
+The project also demonstrates the value of building with fallbacks from the start. A system that always produces a useful output — even if not the optimal one — is more trustworthy than a system that produces perfect output most of the time but fails unpredictably the rest of the time. For a tool that non-technical users will rely on, trustworthiness matters more than peak performance.
+
+The codebase, training data, and model weights are versioned together in the repository, which means the system can be reproduced, evaluated, and improved by anyone with access to the code. This is a deliberate choice: the goal is not just to build a working system but to build one that can be understood, critiqued, and extended.
+
+\vspace{10mm}
+\hrule

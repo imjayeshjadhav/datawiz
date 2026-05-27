@@ -1,0 +1,51 @@
+\newpage
+\chapter{Introduction}
+
+\section{Background}
+
+Spreadsheets have become the default container for data across almost every field — classrooms, small shops, hospital wards, research groups, and corporate finance teams all produce them. Yet the gap between having a spreadsheet and actually understanding what is inside it remains surprisingly wide. Visualization tools exist to close that gap, but most of them demand that the user already know things before they can learn anything: which columns to combine, which aggregation to apply, which chart geometry fits the question being asked. For someone who simply wants an answer rather than a lesson in data grammar, that prerequisite knowledge is a wall.
+
+Meanwhile, the underlying technology has shifted in ways that make a different kind of tool possible. Compact transformer models trained on large text corpora can now embed a plain-English sentence and a column name into the same vector space, making it possible to match what a user says to what a dataset contains without any hand-written rules. Small neural networks trained on labelled examples can classify a user's intent — ``show me a trend'', ``compare categories'', ``find outliers'' — with enough accuracy to drive a real application. And large generative models available through low-latency inference APIs can write a fluent, grounded sentence about a chart without needing to understand the underlying data themselves.
+
+DataWiz is built on the observation that these capabilities, combined carefully, can replace the entire manual workflow of data visualization. A user drops a file. They type what they want to see. The platform takes care of everything in between: reading the file, figuring out what each column contains, cleaning obvious problems, picking the right chart, aggregating the rows, drawing the result, and writing a one-sentence description of what the chart shows. No menus, no drag-and-drop, no formula bar.
+
+The architecture that makes this work is deliberately split. A JavaScript layer running inside the Next.js server handles the decisions that need to be fast, cheap, and reproducible: column type detection, intent classification, chart selection, and data aggregation. A Python service running FastAPI hosts the trained deep-learning models: a sentence-transformer encoder, a small MLP classification head for chart intent, and a semantic column matcher that bridges the vocabulary gap between a user's query and the actual column names in their file. A large language model — Groq's Llama 3.3 70B — is involved only at the very end, writing the short reply the user reads. It never touches the chart selection logic.
+
+That constraint is not accidental. Handing chart selection to a generative model introduces variability, token cost, and a kind of opacity that makes the system hard to debug and improve. Keeping it in trained, versioned models means the behavior is deterministic, the errors are diagnosable, and the accuracy can be improved by collecting more labelled data rather than by tweaking a prompt.
+
+\section{Motivation}
+
+The idea for DataWiz came from watching people struggle with a task that should be straightforward. During a data analysis course, it became clear that most students could articulate exactly what they wanted to know from their data — which region sold the most, how a metric changed over time, whether two variables moved together — but could not translate that question into the sequence of clicks and configurations a visualization tool required. The bottleneck was not analytical ability; it was interface familiarity.
+
+This pattern repeats outside classrooms. A small business owner tracking inventory, a clinic administrator reviewing patient outcomes, a journalist exploring a public dataset — all of them have questions and all of them have data, but most of them do not have the time or inclination to learn a BI platform. They end up either asking someone else to make the chart or giving up on the question entirely.
+
+A second observation shaped the design: existing tools that accept natural-language chart requests tend to hand too much responsibility to the language model. When the model decides both what the user means and which chart to draw, mistakes compound quietly. A misread column name produces a wrong aggregation, which produces a misleading chart, which the model then describes with complete confidence. The user has no way to catch the error unless they already understand the data well enough to spot it — at which point they did not need the tool.
+
+DataWiz is built around the conviction that a more reliable design is achievable: one where the language model is confined to the task it genuinely excels at — producing fluent, readable text — while every analytical decision is made by a smaller, faster, more controllable component that can be tested and retrained.
+
+\section{Project Idea}
+
+The central idea is to compress the visualization workflow into two actions: upload a file, then describe what you want to see. Everything that happens between those two actions is invisible to the user.
+
+When a file arrives, the platform reads it regardless of format, assigns a semantic type to every column, computes descriptive statistics, runs a cleaning pass, and saves the result to a database. When the user types a question, the platform classifies the intent, identifies the relevant columns, selects a chart type, aggregates the data, renders the chart, and writes a brief explanation — all before the user has finished reading the previous message.
+
+The chatbot is the only way to request a chart. There is no chart picker, no axis configuration panel, no filter builder. A single text field accepts questions in plain English. The system is designed to handle the full range of query quality: a precise request like ``scatter plot of result margin versus target runs'' goes through the trained ML pipeline; a vague request like ``show me something useful'' falls back to the rule-based chart recommender, which picks the highest-scoring chart for the dataset's column types.
+
+Behind the chat interface, the pipeline has three layers. The first layer is the Python deep-learning backend: a fine-tuned sentence-transformer encoder paired with a trained MLP head classifies the chart intent, and a semantic column matcher identifies which columns the user is referring to. The second layer is the JavaScript NLP engine: a regex-and-heuristic parser that handles the common cases without any network call to the Python service. The third layer is the chart recommender: a rule-based system that always produces a sensible chart regardless of what the user typed. Each layer is a fallback for the one above it, so the system never returns an error when a dataset is loaded.
+
+The platform also generates an automatic dashboard when the user first visits the dashboard page. The Python backend reads the full column profile, infers the dataset's subject domain, and returns a set of charts tailored to that domain — a sports dataset gets different default charts than a financial dataset. A cleaning page shows detected quality issues with individual fix buttons and a single-click option to apply all fixes at once.
+
+\section{Proposed Solution}
+
+DataWiz addresses the problem of accessible data visualization through three coordinated tiers.
+
+The first tier handles ingestion and profiling. Every uploaded file is parsed, profiled, cleaned, and stored in a single pipeline that runs automatically at upload time. The column profiler combines a 20-dimensional statistical feature vector with a sentence-transformer semantic embedding to classify each column into one of six types. The cleaning pipeline removes duplicate rows, trims whitespace, fills missing values with the column median or mode, standardizes text casing, and caps numeric outliers at IQR fences. The cleaned dataset and its analysis are stored in MongoDB Atlas so the user can return to it in a later session without re-uploading.
+
+The second tier handles the conversational interface. The chatbot routes each message through a cascade of three models — the Python ML pipeline, the JavaScript NLP engine, and the chart recommender — and uses the first result that meets a confidence threshold. The language model receives only the chart specification produced by this cascade and writes a single sentence describing it. This design keeps the chatbot fast, predictable, and inexpensive to run.
+
+The third tier is the deep-learning pipeline itself. A sentence-transformer encoder fine-tuned on chart-intent training data, an MLP classification head trained on labelled query-chart pairs, a semantic column matcher that handles vocabulary mismatches, and a tabular autoencoder for multi-column anomaly detection. The training code, labelled datasets, and saved model weights are all versioned in the repository.
+
+What the next phase of the project will add: a larger and more diverse training dataset to improve accuracy on rare chart types; voice input so users can speak their queries; a mechanism for pinning generated charts to a personal dashboard that persists across sessions; and support for live data feeds so the platform can visualize a stream rather than a static file.
+
+\vspace{10mm}
+\hrule

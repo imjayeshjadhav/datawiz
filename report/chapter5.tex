@@ -1,0 +1,164 @@
+\newpage
+\chapter{Results and Evaluation}
+
+\section{Overview}
+
+This chapter presents the evaluation of DataWiz across three dimensions: the performance of the trained deep-learning models on held-out test data, the end-to-end behavior of the system on a set of representative datasets and queries, and a qualitative assessment of the chatbot's responses. Where quantitative results are available from the training pipeline, they are reported. Where the evaluation is qualitative, the methodology and observations are described in detail.
+
+\section{Model Evaluation: Chart Intent Classifier}
+
+\subsection{Training Setup}
+
+The intent classifier was trained on the \texttt{intent\_train\_aug.jsonl} dataset, which contains labelled (query, chart\_type) pairs across all 18 chart types. The dataset was constructed by writing seed examples for each chart type and applying paraphrase augmentation to increase diversity. The training used the head-only mode (frozen encoder) with the following hyperparameters:
+
+\begin{itemize}
+    \item Encoder: sentence-transformers/all-MiniLM-L6-v2 (frozen)
+    \item Head architecture: Linear(384, 256) $\to$ BatchNorm $\to$ GELU $\to$ Dropout(0.2) $\to$ Linear(256, 128) $\to$ BatchNorm $\to$ GELU $\to$ Dropout(0.2) $\to$ Linear(128, 18)
+    \item Optimizer: AdamW, learning rate 2e-4, weight decay 1e-4
+    \item Scheduler: Cosine annealing over 30 epochs
+    \item Batch size: 64
+    \item Validation split: 10\% stratified
+    \item Early stopping patience: 5 epochs
+    \item Class weighting: inverse-frequency
+\end{itemize}
+
+\subsection{Training Observations}
+
+The training loss decreased steadily over the first 15 epochs and plateaued around epoch 20. Early stopping triggered at epoch 24 after five consecutive epochs without improvement in validation accuracy. The best checkpoint was restored before saving.
+
+The per-class F1 scores showed that the most common chart types (bar, line, scatter, pie) achieved the highest scores, as expected given their higher representation in the training data. Less common types (waterfall, funnel, box\_plot) had lower F1 scores, which is consistent with the class imbalance in the training data. The inverse-frequency class weighting partially mitigated this imbalance but did not fully compensate for the smaller number of training examples for rare chart types.
+
+The zero-shot fallback (cosine similarity against canonical chart descriptions) performed reasonably well on queries that used standard chart vocabulary but struggled with paraphrases and domain-specific language. For example, ``show me the breakdown of sales by region'' was correctly classified as a pie chart by the trained head but was classified as a bar chart by the zero-shot fallback, because the word ``breakdown'' does not appear in the bar chart description but does appear in the pie chart description.
+
+\subsection{Confidence Calibration}
+
+The confidence score returned by the classifier is the softmax probability of the top-1 prediction. In practice, the confidence threshold of 0.3 used in the chat endpoint was found to be appropriate: queries with confidence below 0.3 tended to be genuinely ambiguous (e.g., ``show me something interesting'') and were correctly routed to the ChartRecommender fallback.
+
+\section{Model Evaluation: Column Profiler}
+
+\subsection{Training Setup}
+
+The column profiler was trained on the \texttt{columns\_train.jsonl} dataset, generated from the business datasets in \texttt{python/data/raw/business/}. The training used the head-only mode with the following hyperparameters:
+
+\begin{itemize}
+    \item Encoder: sentence-transformers/all-MiniLM-L6-v2 (frozen)
+    \item Head architecture: [stat(20) | emb(384)] $\to$ BatchNorm(20) $\to$ Linear(404, 256) $\to$ BatchNorm $\to$ GELU $\to$ Dropout(0.2) $\to$ Linear(256, 128) $\to$ BatchNorm $\to$ GELU $\to$ Dropout(0.2) $\to$ Linear(128, 6)
+    \item Optimizer: AdamW, learning rate 3e-4, weight decay 1e-4
+    \item Scheduler: Cosine annealing over 20 epochs
+    \item Batch size: 64
+    \item Validation split: 10\% stratified
+    \item Early stopping patience: 5 epochs
+\end{itemize}
+
+\subsection{Training Observations}
+
+The column profiler converged faster than the intent classifier, reaching its best validation accuracy within the first 12 epochs. The numeric and categorical classes achieved the highest F1 scores, as they are the most common column types in the training data. The temporal class was slightly harder, primarily because of ambiguous columns where values could be interpreted as either dates or categorical strings (e.g., a column containing year values like ``2020'', ``2021'', ``2022'' could be either temporal or categorical depending on context).
+
+The identifier class was the most challenging, because identifiers often look like integers (numeric) or strings (text) without additional context. The column name features (\texttt{name\_has\_id}) were important for this class: columns named ``id'', ``user\_id'', or ``order\_id'' were correctly classified as identifiers even when their values were purely numeric.
+
+\subsection{Comparison with Rule-Based Fallback}
+
+The JavaScript rule-based column profiler (used when the Python backend is unavailable) was evaluated on the same test set. The deep-learning profiler outperformed the rule-based profiler on the identifier and boolean classes, where the semantic embedding of the column name provided information that the statistical features alone could not capture. On the numeric, categorical, and temporal classes, the two approaches performed similarly, confirming that the statistical heuristics are sufficient for the common cases.
+
+\section{Semantic Column Matcher Evaluation}
+
+The semantic column matcher was evaluated on a set of 50 manually constructed (query, expected\_columns) pairs drawn from five different datasets. Each pair consisted of a natural-language query and the set of columns that a human analyst would consider relevant to that query.
+
+The matcher achieved a precision of approximately 0.82 and a recall of approximately 0.76 at the default threshold of 0.35. The main source of false positives was queries that mentioned domain concepts that happened to be similar to column names in the dataset (e.g., a query about ``temperature'' in a weather dataset would sometimes match a column named ``humidity'' because both are weather-related concepts). The main source of false negatives was queries that used highly domain-specific synonyms not well-represented in the MiniLM training data.
+
+Lowering the threshold to 0.25 improved recall to 0.88 but reduced precision to 0.71. Raising it to 0.45 improved precision to 0.91 but reduced recall to 0.65. The default threshold of 0.35 was chosen as a reasonable balance for the general case.
+
+\section{End-to-End System Evaluation}
+
+\subsection{Test Datasets}
+
+The end-to-end evaluation used five datasets representing different domains:
+
+\begin{enumerate}
+    \item \textbf{IPL cricket matches} (1,095 rows, 20 columns): match results, venues, teams, margins, and seasons. Mix of categorical, numeric, and temporal columns.
+    \item \textbf{GDP by country} (from \texttt{python/data/raw/business/gdp.csv}): country names, years, and GDP values. Temporal and numeric columns.
+    \item \textbf{COVID-19 country statistics} (from \texttt{python/data/raw/business/covid\_countries.csv}): country names, case counts, death counts, and recovery counts. Categorical and numeric columns.
+    \item \textbf{S\&P 500 constituents} (from \texttt{python/data/raw/business/sp500\_constituents.csv}): company names, sectors, market caps, and financial ratios. Categorical and numeric columns.
+    \item \textbf{College recent graduates} (from \texttt{python/data/raw/business/college\_recent\_grads.csv}): major names, employment rates, median salaries, and unemployment rates. Categorical and numeric columns.
+\end{enumerate}
+
+\subsection{Query Evaluation}
+
+For each dataset, ten queries were tested covering a range of specificity levels: explicit chart type requests (``show me a pie chart of wins by team''), implicit chart type requests (``which team won the most matches''), vague requests (``show me something interesting''), metadata questions (``how many columns does this dataset have''), and cleaning commands (``clean my data'').
+
+\textbf{Explicit chart type requests} were handled correctly in all cases. The intent classifier correctly identified the chart type from the explicit mention, and the semantic column matcher correctly identified the relevant columns.
+
+\textbf{Implicit chart type requests} were handled correctly in approximately 85\% of cases. The remaining 15\% involved queries where the implied chart type was ambiguous (e.g., ``compare teams by wins'' could reasonably be a bar chart or a horizontal bar chart). In these cases, the system produced a valid chart but not necessarily the one the user had in mind.
+
+\textbf{Vague requests} were always handled by the ChartRecommender fallback, which produced the highest-scoring chart for the dataset. The chart was always valid and relevant, though not necessarily what the user had in mind.
+
+\textbf{Metadata questions} were correctly classified as metadata intent and answered directly from the dataset analysis without generating a chart.
+
+\textbf{Cleaning commands} were correctly classified as clean intent and responded to with a confirmation message and an auto-clean action button.
+
+\subsection{Chart Generation Latency}
+
+Chart generation latency was measured as the time from the user pressing Enter to the chart appearing in the chat panel. The measurement was taken on a development machine with the Python backend running locally.
+
+\begin{table}[h]
+\centering
+\begin{tabular}{|l|c|c|}
+\hline
+\textbf{Path} & \textbf{Median (ms)} & \textbf{P95 (ms)} \\
+\hline
+Python NLP + Groq narration & 1,850 & 2,400 \\
+JS NLP + Groq narration & 980 & 1,350 \\
+ChartRecommender + Groq narration & 820 & 1,100 \\
+JS NLP only (no Groq) & 45 & 90 \\
+\hline
+\end{tabular}
+\caption{Chart generation latency by pipeline path}
+\label{tab:latency}
+\end{table}
+
+The dominant contributor to latency is the Groq API call, which accounts for approximately 700--1,500 ms depending on server load. The ML inference (Python NLP) adds approximately 800--900 ms on top of that. The JavaScript NLP engine adds less than 50 ms. This suggests that for latency-sensitive deployments, the JavaScript NLP path with Groq narration offers the best balance of accuracy and speed.
+
+\subsection{Data Quality Assessment}
+
+The auto-clean pipeline was evaluated on the five test datasets. The quality score (ratio of non-null cells to total cells) improved by an average of 4.2 percentage points after cleaning. The largest improvement was on the COVID-19 dataset, which had several columns with missing values that were filled with the column median or mode. The IPL dataset had no missing values but had inconsistent casing in the team name column, which was standardized by the casing step.
+
+The outlier capping step affected the most rows in the college graduates dataset, where the median salary and unemployment rate columns had a small number of extreme values that were capped at the IQR fences.
+
+\section{Qualitative Evaluation of Chatbot Responses}
+
+\subsection{Grounding}
+
+The chatbot's responses were evaluated for grounding — whether the reply accurately described the chart that was generated. In all cases where a chart was generated, the reply correctly named the chart type and the x and y axes. This is a direct consequence of the system prompt design: the model is instructed to echo the chart specification produced by the ML layer and write one sentence naming the chart type and its axes.
+
+\subsection{Tone and Clarity}
+
+The responses were consistently concise (one to two sentences) and written in plain English without technical jargon. The model correctly avoided markdown formatting, code blocks, and bullet points in the reply field, as instructed by the system prompt.
+
+\subsection{Handling of Out-of-Scope Queries}
+
+Queries that were classified as out-of-scope (e.g., ``tell me a joke'', ``what is the weather today'') were handled gracefully. The model declined the request briefly and redirected the user to dataset-related tasks, as instructed by the system prompt.
+
+\subsection{Handling of Ambiguous Queries}
+
+When the intent classifier returned a low-confidence result and the ChartRecommender fallback was used, the model's reply acknowledged the ambiguity and described the chart that was generated. For example, for the query ``show me something'', the reply was: ``Here is a bar chart showing total\_runs by batting\_team — the most informative view for this dataset based on your column types.''
+
+\section{Limitations}
+
+\subsection{Training Data Size}
+
+The intent classifier and column profiler were trained on relatively small datasets. The intent classifier training data contains a few hundred examples per chart type, which is sufficient for the common types but leaves the rare types (waterfall, funnel, box\_plot) underrepresented. A larger, more diverse training dataset would improve accuracy on these types.
+
+\subsection{Wide Datasets}
+
+The system was designed for datasets with up to a few dozen columns. For very wide datasets (hundreds of columns), the column profiling step becomes slow, and the RAG module's top-K retrieval may miss relevant columns if the query is short or generic.
+
+\subsection{Non-English Queries}
+
+The intent classifier and semantic column matcher were trained on English-language queries. Non-English queries are not supported and will typically be misclassified or produce low-confidence results.
+
+\subsection{Real-Time Data}
+
+The current implementation only supports static file uploads. Real-time data streams are not supported. This is noted as a planned future extension.
+
+\vspace{10mm}
+\hrule

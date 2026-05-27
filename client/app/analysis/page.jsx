@@ -31,7 +31,7 @@ export default function AnalysisPage() {
   const {summary,columns,correlations} = analysis;
 
   return (
-    <div className="max-w-6xl mx-auto px-6 py-8">
+    <div className="max-w-6xl mx-auto px-4 sm:px-6 py-6">
       <motion.div initial={{opacity:0,y:-10}} animate={{opacity:1,y:0}} className="flex items-start justify-between mb-6">
         <div><h2 className="text-2xl font-extrabold font-display text-wiz-text mb-1">Data Analysis</h2><p className="t-body text-wiz-muted font-mono">{dataset.fileName} — {summary.rows.toLocaleString()} rows × {summary.columns} columns</p></div>
         <motion.button onClick={()=>router.push('/dashboard')} whileHover={{scale:1.04}} whileTap={{scale:0.96}} className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-wiz-accent-deep to-wiz-accent text-white text-[14px] font-semibold shadow-lg shadow-wiz-accent/20 btn-press">View Dashboard <ArrowRight size={16}/></motion.button>

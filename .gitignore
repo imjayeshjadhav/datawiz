@@ -49,6 +49,7 @@ logs
 /coverage
 
 # python
+python/models/weights/
 __pycache__/
 *.py[cod]
 *$py.class

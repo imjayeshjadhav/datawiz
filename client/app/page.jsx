@@ -23,7 +23,7 @@ export default function UploadPage() {
   });
 
   return (
-    <div className="max-w-5xl mx-auto px-6 py-12 relative">
+    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-12 relative">
       <div className="absolute top-20 left-10 w-72 h-72 bg-wiz-accent/5 rounded-full blur-[100px] pointer-events-none animate-float" />
       <div className="absolute bottom-20 right-10 w-64 h-64 bg-wiz-emerald/4 rounded-full blur-[80px] pointer-events-none animate-float-slow" />
 

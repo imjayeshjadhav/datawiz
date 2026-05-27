@@ -26,9 +26,15 @@ class MatchedColumn:
 class SemanticColumnMatcher:
     def __init__(self, encoder: SentenceTransformer | None = None, device: str | None = None):
         self.device = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        self.encoder = encoder or SentenceTransformer(
-            "sentence-transformers/all-MiniLM-L6-v2", device=self.device
-        )
+        if encoder is None:
+            src = "sentence-transformers/all-MiniLM-L6-v2"
+            try:
+                encoder = SentenceTransformer(src, device=self.device)
+            except (OSError, RuntimeError):
+                encoder = SentenceTransformer(
+                    src, device=self.device, local_files_only=True
+                )
+        self.encoder = encoder
         self.encoder.eval()
 
     @staticmethod

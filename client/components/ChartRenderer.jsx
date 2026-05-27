@@ -16,18 +16,18 @@ const C = [
   '#F472B6', '#2DD4BF', '#F97316', '#06B6D4',
 ];
 const tt = {
-  background: 'rgba(12,18,32,0.92)',
-  border: '1px solid rgba(129,140,248,0.25)',
+  background: 'rgba(20,29,46,0.95)',
+  border: '1px solid rgba(129,140,248,0.3)',
   borderRadius: '12px',
   color: COLORS.text,
   fontSize: '12px',
   fontFamily: '"DM Sans"',
-  boxShadow: '0 12px 40px rgba(0,0,0,0.45)',
+  boxShadow: '0 12px 40px rgba(0,0,0,0.35)',
   backdropFilter: 'blur(18px) saturate(180%)',
   padding: '10px 14px',
 };
 const ax = { fontSize: 12, fill: COLORS.muted, fontFamily: '"JetBrains Mono"' };
-const gr = { strokeDasharray: '3 3', stroke: 'rgba(30,41,59,0.5)' };
+const gr = { strokeDasharray: '3 3', stroke: 'rgba(46,61,85,0.5)' };
 const legendStyle = { fontSize: 12, fontFamily: '"DM Sans"', color: COLORS.textSecondary };
 
 function BoxPlotShape({ data, height }) {

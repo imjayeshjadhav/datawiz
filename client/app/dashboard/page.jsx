@@ -39,7 +39,7 @@ export default function DashboardPage() {
   if (!dashboard) return null;
 
   return (
-    <div className="max-w-7xl mx-auto px-6 py-8">
+    <div className="max-w-full mx-auto px-4 sm:px-6 py-6">
       <motion.div
         initial={{ opacity: 0, y: -10 }}
         animate={{ opacity: 1, y: 0 }}

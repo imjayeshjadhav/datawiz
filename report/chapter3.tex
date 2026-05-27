@@ -1,0 +1,292 @@
+\newpage
+\chapter{System Design}
+
+\section{Overview}
+
+DataWiz is designed around a single guiding principle: every decision that can be made by a deterministic or trained model should be, and the language model should only be involved where natural language generation is genuinely needed. This principle shapes every architectural choice in the system, from how the upload pipeline is structured to how the chatbot constructs its context block before calling Groq.
+
+This chapter describes the overall system architecture, the data flow through each major component, the design of the ML pipeline, the database schema, and the rationale behind the key decisions made during the design phase.
+
+\section{High-Level Architecture}
+
+The system is divided into three tiers that communicate over HTTP.
+
+The \textbf{frontend tier} is a Next.js 14 application using the App Router. It handles all user-facing interactions: file upload, the analysis page, the dashboard, the cleaning page, the datasets library, and the WizChat side panel. Next.js API routes serve as the backend-for-frontend layer, handling file parsing, dataset persistence, and proxying requests to the Python service.
+
+The \textbf{Python backend tier} is a FastAPI application that hosts the deep-learning models and the Groq-powered endpoints. It exposes eight endpoints: \texttt{/nlp} for prompt-to-visualization, \texttt{/recommend} for domain-aware dashboard generation, \texttt{/review} for AI chart review, \texttt{/chat} for the conversational interface, \texttt{/viz} for Groq-planned visualization, \texttt{/profile} for deep column profiling, \texttt{/anomalies} for autoencoder-based outlier detection, and \texttt{/health} for liveness checking.
+
+The \textbf{database tier} is MongoDB Atlas, which stores each uploaded dataset as a single JSON document containing the raw cleaned data, the column analysis, the cleaning report, and metadata. An in-memory fallback using a Node.js global Map ensures the system works in development without a database connection.
+
+The three tiers are loosely coupled. The Next.js API routes call the Python backend only for operations that require the deep-learning models or Groq. All other operations — column profiling, data cleaning, chart data aggregation, and the rule-based chart recommender — run entirely within the Next.js server. This means the system degrades gracefully: if the Python backend is unavailable, the user still gets charts, cleaning, and analysis; they just lose the domain-aware recommendations and the AI chart review.
+
+\section{Data Flow: File Upload}
+
+The upload flow is the most critical path in the system because it determines the quality of everything that follows. Figure~\ref{Ch3:Fig:upload_flow} illustrates the sequence of operations.
+
+\begin{figure}[h]
+\centering
+\begin{verbatim}
+User drops file
+      |
+      v
+Next.js /api/upload (POST)
+      |
+      +-- Parse file (csv-parse / xlsx / JSON)
+      |
+      +-- DataProcessor.analyzeDataset(rawData)
+      |       |-- detectColumnType() for each column
+      |       |-- computeStats() for each column
+      |       |-- computeCorrelations() across numeric columns
+      |       |-- detectIssues() for cleaning report
+      |
+      +-- DataProcessor.autoClean(rawData, columns)
+      |       |-- remove duplicate rows
+      |       |-- trim whitespace (categorical/text)
+      |       |-- fill numeric nulls with median
+      |       |-- fill categorical nulls with mode
+      |       |-- standardize casing (title case)
+      |       |-- cap outliers at IQR fences
+      |
+      +-- DataProcessor.analyzeDataset(cleanedData)  [re-profile]
+      |
+      +-- saveDataset(doc) -> MongoDB Atlas
+      |
+      v
+Response: { datasetId, fileName, rowCount, columnCount, analysis }
+      |
+      v
+Client: router.push('/analysis')
+\end{verbatim}
+\caption{Upload pipeline data flow}
+\label{Ch3:Fig:upload_flow}
+\end{figure}
+
+A deliberate design decision here is to profile the data twice: once before cleaning and once after. The pre-clean profile gives the cleaning pipeline accurate statistics (median, mode, IQR fences) to work with. The post-clean profile is what the frontend and the chatbot see, so the quality score, null counts, and outlier counts reflect the actual state of the data the user will be working with.
+
+The entire upload pipeline runs synchronously within a single Next.js API route handler. This is possible because the datasets used in practice are small enough (up to 50 MB, typically a few thousand rows) that the profiling and cleaning operations complete in under two seconds. For larger datasets, the pipeline would need to be moved to a background job queue, which is noted as a future improvement.
+
+\section{Data Flow: Chat and Visualization}
+
+The chat flow is the most complex path in the system because it involves multiple models in a cascade, with fallbacks at each stage. Figure~\ref{Ch3:Fig:chat_flow} shows the full sequence.
+
+\begin{figure}[h]
+\centering
+\begin{verbatim}
+User types query in WizChat
+      |
+      v
+chatBrain.think() -> POST /api/chat
+      |
+      +-- classifyIntent(message, hasDataset)
+      |       |-- METADATA_RX: metadata question
+      |       |-- CLEAN_RX: cleaning command
+      |       |-- OOS_RX: out-of-scope
+      |       |-- default (dataset loaded): chart
+      |
+      +-- [if intent == 'chart']
+      |       |
+      |       +-- Attempt 1: Python /nlp
+      |       |       |-- ChartIntentClassifier.top1(query)
+      |       |       |-- SemanticColumnMatcher.match(query, cols)
+      |       |       |-- PromptToVizPipeline.run(query, cols)
+      |       |       |-- confidence >= 0.3 -> use spec
+      |       |
+      |       +-- Attempt 2: JS NLPEngine (if Python fails)
+      |       |       |-- detectChart(query)
+      |       |       |-- findColumns(query, columns)
+      |       |       |-- buildSpec(type, mentioned, groupBy, agg)
+      |       |       |-- confidence >= 0.45 -> use spec
+      |       |
+      |       +-- Attempt 3: ChartRecommender (if NLP fails)
+      |               |-- recommend(columns, data)
+      |               |-- top recommendation -> use spec
+      |
+      +-- generateChartData(spec, data, columns)
+      |
+      +-- buildContextBlock(ds, intent, chartSpec, confidence)
+      |
+      +-- callGroq(systemPrompt, contextBlock)
+      |       |-- JSON mode: { reply, chart_spec, needs_clarification }
+      |
+      v
+Response: { text, chart, actions }
+      |
+      v
+WizChat renders AssistantBubble with ChartCard inline
+\end{verbatim}
+\caption{Chat and visualization pipeline data flow}
+\label{Ch3:Fig:chat_flow}
+\end{figure}
+
+The three-attempt cascade is a key reliability feature. The Python backend with its trained models is the primary path and produces the most accurate results. The JavaScript NLPEngine is a regex-and-heuristic fallback that works without any network call to the Python service. The ChartRecommender is the last resort: it ignores the query entirely and just picks the best chart for the dataset based on column types. This means the system always produces a chart for any query when a dataset is loaded, even if the query is completely vague or the Python backend is down.
+
+\section{Column Profiler Design}
+
+The column profiler is responsible for assigning a semantic type to each column in the uploaded dataset. It operates in two modes depending on whether trained model weights are available.
+
+\subsection{Statistical Feature Extraction}
+
+The statistical feature vector has 20 dimensions, each capturing a different measurable property of the column:
+
+\begin{itemize}
+    \item \textbf{unique\_ratio}: the ratio of unique values to total non-null values. A high ratio suggests an identifier or text column; a low ratio suggests a categorical column.
+    \item \textbf{null\_ratio}: the fraction of values that are null or empty.
+    \item \textbf{mean\_len, std\_len}: the mean and standard deviation of string lengths. Long, variable-length strings suggest a text column.
+    \item \textbf{numeric\_parseable}: the fraction of values that parse successfully as floating-point numbers.
+    \item \textbf{int\_parseable}: the fraction of numeric values that are integers. High integer parseability combined with high unique ratio suggests an identifier.
+    \item \textbf{date\_parseable}: the fraction of values that parse as dates using pandas' mixed-format date parser.
+    \item \textbf{bool\_like}: the fraction of values that match a set of boolean-like strings (true, false, yes, no, y, n, 0, 1, t, f).
+    \item \textbf{has\_currency, has\_percent}: presence of currency symbols or percent signs.
+    \item \textbf{contains\_comma\_sep}: fraction of values matching the pattern for comma-separated numbers (e.g., ``1,234.56'').
+    \item \textbf{dateish}: fraction of values matching a broad date-like pattern including quarter strings like ``Q1 2024''.
+    \item \textbf{alpha\_ratio, digit\_ratio}: ratio of alphabetic and digit characters to total characters.
+    \item \textbf{entropy}: Shannon entropy of the value distribution. High entropy suggests text or identifier; low entropy suggests categorical.
+    \item \textbf{max\_freq}: frequency of the most common value. High max frequency suggests a categorical column with a dominant category.
+    \item \textbf{log\_n, log\_unique}: log-scaled row count and unique count, to give the model a sense of dataset size.
+    \item \textbf{name\_has\_id, name\_has\_date}: binary flags indicating whether the column name contains identifier-like or date-like substrings.
+\end{itemize}
+
+\subsection{Semantic Embedding}
+
+The semantic embedding is produced by encoding a short text description of the column using the all-MiniLM-L6-v2 sentence transformer. The description is constructed as: \texttt{column\_name | value1 | value2 | ... | value8}. This gives the model both the column name (which often contains semantic clues like ``date'', ``id'', ``price'', ``category'') and a sample of the actual values.
+
+The 384-dimensional embedding is concatenated with the 20-dimensional statistical feature vector to produce a 404-dimensional input to the MLP fusion head.
+
+\subsection{MLP Fusion Head}
+
+The fusion head is a three-layer MLP with batch normalization and dropout:
+
+\begin{verbatim}
+Input: [stat_features (20-d) | semantic_embedding (384-d)] = 404-d
+  -> BatchNorm1d(20) applied to stat portion
+  -> Linear(404, 256) -> BatchNorm1d(256) -> GELU -> Dropout(0.2)
+  -> Linear(256, 128) -> BatchNorm1d(128) -> GELU -> Dropout(0.2)
+  -> Linear(128, 6)
+  -> Softmax -> class probabilities
+\end{verbatim}
+
+The six output classes are: numeric, categorical, temporal, identifier, text, boolean. The class with the highest probability is returned as the predicted type, along with its probability as a confidence score.
+
+\section{Intent Classifier Design}
+
+The chart intent classifier maps a natural-language query to one of 18 chart types. The architecture is simpler than the column profiler because the input is a single sentence rather than a column of values.
+
+\subsection{Encoder}
+
+The encoder is the same all-MiniLM-L6-v2 sentence transformer used in the column profiler. It produces a 384-dimensional embedding of the user's query. In the default (head-only) training mode, the encoder is frozen and only the MLP head is trained. In the full fine-tuning mode, the encoder is unfrozen and trained end-to-end with differential learning rates: 2e-5 for the encoder and 2e-4 for the head.
+
+\subsection{Classification Head}
+
+The classification head is a three-layer MLP:
+
+\begin{verbatim}
+Input: query embedding (384-d)
+  -> Linear(384, 256) -> BatchNorm1d(256) -> GELU -> Dropout(0.2)
+  -> Linear(256, 128) -> BatchNorm1d(128) -> GELU -> Dropout(0.2)
+  -> Linear(128, 18)
+  -> Softmax -> chart type probabilities
+\end{verbatim}
+
+The 18 chart types are: bar, horizontal\_bar, stacked\_bar, grouped\_bar, line, multi\_line, area, combo, pie, donut, treemap, funnel, scatter, bubble, heatmap, histogram, radar, box\_plot.
+
+\subsection{Zero-Shot Fallback}
+
+When no trained weights are available, the classifier falls back to zero-shot matching. Each chart type has a canonical description (e.g., ``bar chart comparing categories, ranking, top N, highest lowest''). The query embedding is compared to each description embedding using cosine similarity, and the chart type with the highest similarity is returned. This fallback is less accurate than the trained head but is always available and handles common queries correctly.
+
+\section{Semantic Column Matcher Design}
+
+The semantic column matcher resolves the gap between the user's vocabulary and the dataset's column names. It encodes each column as a description combining the column name, its type, and up to five sample values. The user's query is encoded separately. Cosine similarity between the query embedding and each column description embedding produces a relevance score.
+
+Columns with a score above 0.35 are returned as matches, up to a maximum of four. The threshold of 0.35 was chosen to balance precision and recall: below this threshold, the matches tend to be spurious; above it, they are almost always genuinely relevant.
+
+The matcher is shared between the column profiler and the intent classifier — both use the same encoder instance, which is loaded once at startup and kept in memory for the lifetime of the Python process.
+
+\section{Chart Recommender Design}
+
+The JavaScript chart recommender is modelled on Tableau's Show Me logic. It takes the column analysis (types, cardinalities, statistics) and the raw data as input and returns a ranked list of chart specifications.
+
+The recommender applies a set of rules based on column type combinations:
+
+\begin{itemize}
+    \item One categorical + one numeric: bar chart (score 92), horizontal bar (80), pie if unique $\leq$ 8 (74), donut (71), treemap if unique $\leq$ 15 (66), funnel if unique $\leq$ 8 (56).
+    \item One temporal + one numeric: line chart (94), area (76), multi-line if two numerics (82), stacked area if one categorical (70).
+    \item Two numerics: scatter (88), bubble if three numerics (74).
+    \item Two categoricals + one numeric: heatmap (73), stacked bar (72).
+    \item Three to eight numerics: radar (62).
+    \item One categorical + one numeric + few rows: waterfall (58), combo if two numerics (69).
+\end{itemize}
+
+Each recommendation includes a title, a reason, an insight (what the user should look for), a score, a priority level, and tags. The domain-aware recommender in the Python backend uses Groq to produce similar recommendations but tailored to the inferred domain of the dataset.
+
+\section{Database Design}
+
+Each dataset is stored as a single MongoDB document with the following structure:
+
+\begin{verbatim}
+{
+  _id: ObjectId,
+  id: string,           // same as _id.toString()
+  fileName: string,
+  fileSize: number,
+  sourceType: string,   // csv | tsv | xlsx | xls | json
+  rowCount: number,
+  columnCount: number,
+  rawRowCount: number,  // before cleaning
+  data: Array<Object>,  // cleaned rows
+  analysis: {
+    summary: { rows, columns, numericColumns, ... qualityScore },
+    columns: Array<{ name, type, stats }>,
+    correlations: Array<{ column1, column2, correlation, strength }>,
+    issues: Array<{ type, column, severity, count, message, fixes }>
+  },
+  cleaningReport: {
+    applied: Array<{ op, affected }>,
+    rowsBefore: number,
+    rowsAfter: number
+  },
+  createdAt: Date
+}
+\end{verbatim}
+
+Storing the entire dataset as a single document is a deliberate choice. It means every read operation — loading the analysis, generating the dashboard, running the chatbot — requires only a single MongoDB query with no joins. The tradeoff is that documents can be large for wide datasets, but MongoDB's 16 MB BSON limit is sufficient for the datasets DataWiz targets (up to 50 MB CSV files, which compress significantly when stored as JSON with typed values).
+
+The datasets module implements a write-through cache: every document read from MongoDB is stored in a Node.js global Map, so subsequent reads within the same server process are served from memory without a database round-trip. This is important for the chat endpoint, which is called on every user message and needs to load the dataset quickly.
+
+\section{Frontend Architecture}
+
+The frontend is a Next.js 14 application using the App Router. The application state is managed by a React Context provider (DatasetContext) that wraps the entire application. The context holds the current dataset metadata, the analysis results, the loading state, and the chat open/closed state.
+
+The five main pages are:
+
+\begin{itemize}
+    \item \textbf{/ (Upload)}: The landing page with a file dropzone and a link to the saved datasets library.
+    \item \textbf{/analysis}: Column profiles, correlations, and a data preview table.
+    \item \textbf{/dashboard}: Auto-generated charts from the domain-aware recommender.
+    \item \textbf{/cleaning}: Quality score, detected issues, per-issue fix buttons, and one-click auto-clean.
+    \item \textbf{/datasets}: The saved datasets library with upload, load, and delete operations.
+\end{itemize}
+
+The WizChat side panel is a persistent component that slides in from the right edge of the screen. When open, it takes 50\% of the viewport width and the main content takes the other 50\%. The chat panel has two tabs: a Chat tab for natural-language queries and a Chart Builder tab for drag-and-drop field selection.
+
+\section{Design Decisions and Rationale}
+
+\subsection{Why Not Use the LLM for Chart Selection?}
+
+The most common question about DataWiz's architecture is why the language model is not used to select chart types. The answer has three parts.
+
+First, reliability. A language model can produce a different chart type for the same query on different runs, depending on temperature and sampling. A trained classifier produces the same output every time for the same input. For a visualization tool, reproducibility matters: the user should be able to ask the same question twice and get the same chart.
+
+Second, cost. Groq's free tier has a token-per-minute limit. If the language model were used for chart selection, every user message would consume significantly more tokens (the full column profile, the query, and the chart selection reasoning). By keeping chart selection in the ML layer, the Groq call is kept to approximately 300 tokens per message.
+
+Third, improvability. A trained classifier can be improved by collecting more labelled data and retraining. A language model's chart selection behavior can only be changed by modifying the prompt, which is fragile and hard to evaluate systematically.
+
+\subsection{Why MongoDB Over a Relational Database?}
+
+The dataset document structure is deeply nested and varies in shape depending on the number and types of columns. A relational schema would require multiple tables (datasets, columns, stats, issues, correlations) and complex joins to reconstruct the full document. MongoDB's document model stores the entire dataset as a single object, which matches the natural shape of the data and simplifies the application code significantly.
+
+\subsection{Why Next.js API Routes Instead of a Separate Node.js Backend?}
+
+Using Next.js API routes as the backend-for-frontend layer eliminates the need for a separate Node.js server, simplifies deployment, and keeps the file parsing and data processing code co-located with the frontend. The tradeoff is that API routes run in a serverless-like environment with limited execution time, which is why the upload route sets \texttt{maxDuration = 60} seconds.
+
+\vspace{10mm}
+\hrule

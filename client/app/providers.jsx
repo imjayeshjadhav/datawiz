@@ -33,6 +33,11 @@ export default function Providers({ children }) {
     if (typeof window !== 'undefined') localStorage.setItem('wiz_chat_open', chatOpen ? '1' : '0');
   }, [chatOpen]);
 
+  // Auto-open chat after dataset loads
+  useEffect(() => {
+    if (dataset?.id && !chatOpen) setChatOpen(true);
+  }, [dataset?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const handleUpload = useCallback(
     async (file) => {
       setLoading(true);
@@ -46,7 +51,7 @@ export default function Providers({ children }) {
           columnCount: r.columnCount,
         });
         setAnalysis(r.analysis);
-        toast.success(`Loaded ${r.rowCount.toLocaleString()} rows × ${r.columnCount} columns`);
+        toast.success(`Loaded ${r.rowCount.toLocaleString()} rows x ${r.columnCount} columns`);
         router.push('/analysis');
       } catch (err) {
         toast.error(err.response?.data?.error || 'Upload failed');
@@ -95,18 +100,14 @@ export default function Providers({ children }) {
     }
   }, []);
 
-  // Derive the current tab from the URL. `/` → upload, everything else → segment.
   const activeTab = (pathname || '/').replace(/^\//, '').split('/')[0] || 'upload';
 
   return (
     <DatasetContext.Provider
-      value={{ dataset, analysis, loading, handleUpload, handleReset, updateAnalysis, loadDataset }}
+      value={{ dataset, analysis, loading, handleUpload, handleReset, updateAnalysis, loadDataset, chatOpen, setChatOpen }}
     >
-      <div
-        className="mesh-bg noise min-h-screen flex flex-col relative transition-[padding] duration-300 ease-out"
-        style={{ paddingRight: chatOpen ? 'min(440px, 100vw)' : '0px' }}
-      >
-        <Header dataset={dataset} activeTab={activeTab} onReset={handleReset} />
+      <div className="mesh-bg noise h-screen flex flex-col relative overflow-hidden">
+        <Header dataset={dataset} activeTab={activeTab} onReset={handleReset} chatOpen={chatOpen} setChatOpen={setChatOpen} />
 
         <AnimatePresence>
           {loading && (
@@ -136,36 +137,41 @@ export default function Providers({ children }) {
                 transition={{ delay: 0.4 }}
                 className="text-wiz-muted text-xs mt-2 font-body"
               >
-                Detecting types · Computing stats · Finding patterns
+                Detecting types - Computing stats - Finding patterns
               </motion.p>
             </motion.div>
           )}
         </AnimatePresence>
 
-        <main className="flex-1 overflow-y-auto relative z-10">
-          <AnimatePresence mode="wait">
-            <motion.div
-              key={pathname}
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
-              transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
-            >
-              {children}
-            </motion.div>
-          </AnimatePresence>
-        </main>
+        {/* 50/50 split layout: main content left, chat right */}
+        <div className="flex-1 flex min-h-0 relative z-10">
+          <main
+            className="h-full overflow-y-auto transition-all duration-300 ease-out"
+            style={{ width: chatOpen ? '50%' : '100%' }}
+          >
+            <AnimatePresence mode="wait">
+              <motion.div
+                key={pathname}
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -10 }}
+                transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+              >
+                {children}
+              </motion.div>
+            </AnimatePresence>
+          </main>
 
+          <WizChat
+            isOpen={chatOpen}
+            setIsOpen={setChatOpen}
+            dataset={dataset}
+            analysis={analysis}
+            onReset={handleReset}
+            currentPage={pathname}
+          />
+        </div>
       </div>
-
-      <WizChat
-        isOpen={chatOpen}
-        setIsOpen={setChatOpen}
-        dataset={dataset}
-        analysis={analysis}
-        onReset={handleReset}
-        currentPage={pathname}
-      />
 
       <Toaster
         position="bottom-left"

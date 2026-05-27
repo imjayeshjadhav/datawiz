@@ -14,6 +14,7 @@ import { getDataset } from '@/lib/datasets';
 import NLPEngine from '@/lib/nlpEngine';
 import ChartRecommender from '@/lib/chartRecommender';
 import { generateChartData } from '@/lib/chartDataGenerator';
+import { pyPost } from '@/lib/pythonBackend';
 
 export const runtime = 'nodejs';
 
@@ -170,17 +171,46 @@ export async function POST(req) {
   if (intent === 'chart' && ds) {
     const cols = ds.analysis?.columns || [];
 
-    // Attempt 1: targeted NLP parse
+    // Attempt 1: Python ML pipeline (trained ChartIntentClassifier +
+    //            SemanticColumnMatcher). This is the primary path — uses
+    //            the finetuned MiniLM encoder + MLP heads.
     let spec = null;
     try {
-      const parsed = NLPEngine.parseQuery(message, cols);
-      if (parsed?.type && parsed.x && (parsed.confidence ?? 0) >= 0.45) {
-        spec = parsed;
-        confidence = parsed.confidence;
+      const pySpec = await pyPost('/nlp', { query: message, columns: cols }, { timeoutMs: 10_000 });
+      if (pySpec?.type && pySpec.x && (pySpec.confidence ?? 0) >= 0.3) {
+        spec = {
+          type: pySpec.type,
+          x: pySpec.x,
+          y: pySpec.y || null,
+          y2: pySpec.y2 || null,
+          stack: pySpec.group_by || null,
+          size: pySpec.size || null,
+          category: pySpec.category || null,
+          value: pySpec.value || null,
+          metrics: pySpec.metrics || null,
+          agg: pySpec.aggregation || 'sum',
+          title: pySpec.title || null,
+          interpretation: pySpec.interpretation || null,
+          confidence: pySpec.confidence,
+        };
+        confidence = pySpec.confidence;
       }
-    } catch {}
+    } catch {
+      // Python backend unavailable — fall through to JS fallback
+    }
 
-    // Attempt 2: ChartRecommender auto-pick
+    // Attempt 2: JS NLPEngine (regex-based fallback)
+    if (!spec) {
+      try {
+        const parsed = NLPEngine.parseQuery(message, cols);
+        if (parsed?.type && parsed.x && (parsed.confidence ?? 0) >= 0.45) {
+          spec = parsed;
+          confidence = parsed.confidence;
+        }
+      } catch {}
+    }
+
+    // Attempt 3: ChartRecommender auto-pick (rule-based fallback)
     if (!spec) {
       try {
         const recs = ChartRecommender.recommend(cols, ds.data);

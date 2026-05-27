@@ -1,0 +1,16 @@
+\newpage
+\addcontentsline{toc}{chapter}{Abstract}
+\chapter*{Abstract\markboth{Abstract}{}}
+
+The massive growth of tabular spreadsheets poses significant challenges for everyday business users who must manually clean and analyze data. Traditional data visualization relies on human expertise to clean values, select proper charts, and configure axes - a process that is slow, frustrating, and fails to scale with the increasing volume of personal and business datasets.
+
+This project presents \textbf{DataWiz}, an AI-powered automated data visualization platform designed to analyze raw spreadsheets and automatically predict chart types, relevant columns, and narrative descriptions in a single inference. The system processes unstructured natural-language queries written by users and generates interactive charts and narrative summaries without human intervention.
+
+The architecture employs a split pipeline with a shared Sentence Transformer and specialized heads, enabling the model to learn unified representations that benefit all classification tasks simultaneously. We implement and integrate key machine learning models - Sentence Transformers, MLPs, and Tabular Autoencoders - trained on thousands of real-world queries and columns from curated business databases. The system achieves domain-aware generalization by training on diverse schemas and testing on future datasets.
+
+To ensure reproducibility and fair model comparison, all architectures are trained using fixed parameters with identical train-validation splits. The system incorporates auto-cleaning and caching to provide clean dataset persistence, addressing the unstructured nature of raw tabular data. Additionally, a rule-based recommendation fallback enables similarity-based predictions and serves as an explainable fallback mechanism.
+
+Experimental results demonstrate that the proposed system reduces manual visualization time from hours to milliseconds while maintaining competitive accuracy across all prediction tasks. The solution provides a scalable, reproducible, and interpretable approach to automated data analysis, directly addressing the operational challenges faced by business operations and analyst teams worldwide.
+
+\vspace{10mm}
+\hrule

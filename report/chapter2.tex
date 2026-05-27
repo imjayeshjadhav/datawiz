@@ -1,0 +1,85 @@
+\newpage
+\chapter{Literature Review}
+
+\section{Overview}
+
+Building a system that turns a plain-English question into a correct, well-rendered chart requires solving several sub-problems simultaneously: understanding what the user means, knowing which columns in the dataset are relevant, selecting the right chart type, aggregating the data correctly, and explaining the result in natural language. Each of these sub-problems has its own body of research. This chapter surveys that research, identifies what existing tools get right, and explains where the gaps are that motivated the design of DataWiz.
+
+\section{Natural Language Interfaces for Data Visualization}
+
+The idea of letting users describe charts in plain English rather than building them through menus and drag-and-drop panels has been explored for over a decade. Early systems like NL4DV~\cite{narechania2020nl4dv} demonstrated that it was possible to parse a natural-language utterance, extract the relevant data attributes, and map them to a Vega-Lite specification. NL4DV used a combination of dependency parsing and rule-based attribute detection, and it worked reasonably well on clean, well-formed queries. The limitation was brittleness: queries that deviated from expected grammatical patterns or used synonyms for column names would fail silently.
+
+DataChat and similar conversational analytics platforms took a different approach, building a structured dialogue system where the user and the system take turns narrowing down the visualization through clarification questions. This works well in controlled settings but introduces friction for users who just want a quick answer. The back-and-forth dialogue model assumes the user is willing to engage in a multi-turn conversation, which is not always the case.
+
+More recent work has explored using large language models directly for chart generation. Systems like ChartGPT and various GPT-4-based visualization assistants prompt the model with the dataset schema and ask it to produce a chart specification. These systems benefit from the model's broad world knowledge and its ability to handle paraphrases and synonyms naturally. However, they introduce a fundamental reliability problem: the model can hallucinate column names, invent aggregations that do not correspond to the actual data, or produce chart types that are technically valid but analytically misleading. When the model is both the interpreter and the decision-maker, there is no independent check on its output.
+
+DataWiz takes a different position. The language model is used only for narration — writing the one-sentence reply the user reads. All analytical decisions (chart type, column selection, aggregation method) are made by trained ML models and rule-based systems that can be evaluated, versioned, and improved independently of the language model. This separation is the central architectural choice that distinguishes DataWiz from LLM-first approaches.
+
+\section{Automated Chart Recommendation}
+
+The problem of recommending the right chart type for a given dataset has been studied extensively in the visualization research community. Tableau's Show Me feature, described by Mackinlay et al.~\cite{mackinlay2007show}, was one of the first production systems to automate chart selection based on the types of the selected columns. The core insight was that column types (quantitative, ordinal, nominal, temporal) constrain the set of appropriate chart types in predictable ways: two quantitative columns suggest a scatter plot, a nominal and a quantitative column suggest a bar chart, a temporal and a quantitative column suggest a line chart.
+
+Voyager~\cite{wongsuphasawat2016voyager} extended this idea by generating a large set of candidate visualizations and ranking them using a perceptual effectiveness model. The ranking was based on empirical studies of how accurately people can read different visual encodings. Voyager was influential in demonstrating that automated recommendation could produce genuinely useful charts, not just technically correct ones.
+
+More recent work has used deep learning for chart recommendation. DeepEye~\cite{luo2018deepeye} trained a model to distinguish ``good'' from ``bad'' visualizations using a dataset of human-labelled chart pairs. The model learned to prefer charts that followed established design principles without those principles being explicitly programmed. VizML~\cite{hu2019vizml} took a similar approach, training on a large corpus of Plotly charts to learn the statistical features of datasets that tend to produce each chart type.
+
+The chart recommender in DataWiz is inspired by Tableau's Show Me logic but extends it with domain-awareness. When the Python backend is available, Groq reads the full column profile, infers the dataset's domain (retail, healthcare, finance, sports, etc.), and returns charts tailored to that domain with specific reasons and insights. When the Python backend is unavailable, the JavaScript rule-based recommender provides a sensible fallback based on column types and cardinalities. This two-tier approach ensures the system is always useful, even in degraded conditions.
+
+\section{Column Type Detection and Data Profiling}
+
+Automatically determining the semantic type of a column — whether it contains prices, dates, categories, identifiers, or free text — is a harder problem than it appears. A column of integers might contain ages (numeric), ZIP codes (identifier), or year values (temporal). A column of strings might contain country names (categorical), product descriptions (text), or ISO date strings (temporal).
+
+Early approaches relied on regular expressions and statistical thresholds. If more than 80\% of a column's values parse as numbers, it is numeric. If the unique-to-total ratio is below 0.3, it is categorical. These heuristics work well on clean, well-structured data but fail on messy real-world datasets where types are mixed or values are inconsistently formatted.
+
+TURL~\cite{deng2020turl} and Doduo~\cite{suhara2022annotating} demonstrated that transformer-based models could detect semantic column types with much higher accuracy than heuristic approaches, by learning from large corpora of web tables. These models understand that a column named ``city'' containing values like ``Mumbai'', ``Pune'', and ``Delhi'' is a geographic categorical column, not just a string column.
+
+The column profiler in DataWiz combines both approaches. A 20-dimensional statistical feature vector captures measurable properties of the column: unique ratio, null ratio, numeric parseability, date parseability, entropy, boolean-like values, currency symbols, and so on. A sentence-transformer embedding of the column name and a sample of its values captures semantic meaning. A small MLP fusion head combines these two signals to produce a classification into six types: numeric, categorical, temporal, identifier, text, and boolean. When trained weights are not available, the system falls back to the statistical heuristics alone, which are sufficient for most common cases.
+
+\section{Data Cleaning and Quality Assessment}
+
+Data cleaning is consistently cited as the most time-consuming part of any data analysis project. Studies have estimated that data scientists spend between 60\% and 80\% of their time on data preparation tasks, including handling missing values, removing duplicates, fixing inconsistent formatting, and dealing with outliers.
+
+Trifacta (now Alteryx Designer Cloud) and OpenRefine are the most widely used interactive data cleaning tools. Both present the user with a list of detected issues and offer suggested transformations. The user reviews and applies each transformation manually. This approach gives the user full control but requires them to understand what each transformation does and why it is appropriate.
+
+ActiveClean~\cite{krishnan2016activeclean} proposed a more automated approach, using a machine learning model to prioritize which rows to clean based on their expected impact on a downstream analytical task. This is powerful but requires knowing the downstream task in advance, which is not always possible in an exploratory setting.
+
+DataWiz takes a pragmatic approach to cleaning. At upload time, the system automatically runs a cleaning pipeline that removes duplicate rows, trims whitespace from string columns, fills missing numeric values with the column median, fills missing categorical values with the column mode, standardizes text casing to title case, and caps numeric outliers at the IQR fences. This pipeline is designed to be safe — it never drops rows based on outlier status (it caps instead), and it never modifies values in ways that could introduce bias. The cleaning page shows the user exactly what was changed and allows them to apply or undo individual operations. A quality score computed as the ratio of non-null cells to total cells gives the user a quick sense of how clean the dataset is.
+
+For more sophisticated anomaly detection, the Python backend includes a tabular autoencoder that fits on the numeric columns of the uploaded dataset and flags rows whose reconstruction error exceeds a contamination-based threshold. This approach, inspired by the anomaly detection literature~\cite{chalapathy2019deep}, can catch subtle multi-column anomalies that simple IQR-based outlier detection misses.
+
+\section{Sentence Transformers and Semantic Similarity}
+
+The semantic column matcher in DataWiz relies on sentence-transformer embeddings to resolve the gap between what the user says and what the dataset contains. A user might ask for ``revenue'' when the column is named ``total\_sales'', or ask about ``players'' when the column is named ``athlete\_name''. A regex-based matcher would fail on both of these; a semantic matcher based on cosine similarity between embeddings handles them naturally.
+
+Sentence-BERT~\cite{reimers2019sentence} introduced the idea of using siamese BERT networks to produce sentence embeddings that are directly comparable via cosine similarity, without requiring a cross-encoder pass for every pair. This made semantic similarity practical at inference time. The all-MiniLM-L6-v2 model used in DataWiz is a distilled version of this architecture, producing 384-dimensional embeddings with much lower latency than the full BERT model.
+
+The semantic column matcher in DataWiz encodes each column as a short description combining the column name, its type, and a sample of its values. The user's query is encoded separately. Cosine similarity between the query embedding and each column description embedding produces a relevance score. Columns with a score above 0.35 are considered relevant to the query. This threshold was chosen empirically to balance precision (not including irrelevant columns) against recall (not missing relevant ones).
+
+\section{Large Language Models in Analytical Tools}
+
+The integration of large language models into data analysis tools has accelerated rapidly since the release of GPT-3 and its successors. Tools like Code Interpreter in ChatGPT, Julius AI, and various Jupyter notebook assistants use LLMs to write Python or SQL code that the user can then execute. This approach is powerful for users who understand code but introduces a new barrier for users who do not.
+
+A key insight from the research literature on LLM-based analytical tools is that the quality of the output depends heavily on how the model's role is constrained. Cheng et al.~\cite{cheng2023gpt} showed that GPT-4 could answer data analysis questions accurately when given a structured context block containing the relevant statistics, but would hallucinate when asked to reason about data it had not been shown. This motivates the design of DataWiz's narration layer: the language model is given a compact, structured context block containing the chart specification, the column names, and the aggregated data, and is instructed to write exactly one sentence. It is never asked to reason about the data independently.
+
+The system prompt used in DataWiz's chat endpoint is kept deliberately short — approximately 180 tokens — to stay within Groq's free-tier token-per-minute limit. The prompt instructs the model to echo the chart specification produced by the ML layer verbatim and write one sentence naming the chart type and its axes. This constraint ensures that the model's output is grounded in the ML layer's decisions rather than the model's own interpretation of the query.
+
+\section{Retrieval-Augmented Generation for Structured Data}
+
+Retrieval-augmented generation (RAG) was originally developed for question-answering over document corpora, where a retrieval step selects the most relevant passages before the generation step. DataWiz adapts this idea for structured tabular data: instead of retrieving document passages, the system retrieves the most relevant columns from the dataset based on the user's query.
+
+The RAG module in the Python backend uses a BM25-inspired scoring function to rank columns by their relevance to the query. Each column is represented as a document containing its name, type, and sample values. The query is tokenized and scored against each column document using term frequency and inverse document frequency. The top-K columns (default K=8) are included in the context block sent to the language model. This keeps the context lean even for wide datasets with hundreds of columns, and ensures the model's attention is focused on the columns that actually matter for the current query.
+
+\section{Summary of Gaps Addressed}
+
+The literature review reveals several gaps that DataWiz addresses:
+
+First, existing NL-to-chart systems either rely on brittle rule-based parsers or delegate too much to language models. DataWiz uses a trained ML pipeline for chart selection and reserves the language model for narration only.
+
+Second, most automated chart recommendation systems are domain-agnostic. DataWiz's domain-aware recommender uses the language model to infer the dataset's domain and tailor chart recommendations accordingly.
+
+Third, existing data cleaning tools require manual review of every issue. DataWiz's auto-clean pipeline handles the most common issues automatically at upload time, with a cleaning page for manual review of edge cases.
+
+Fourth, semantic column matching — the ability to resolve synonyms between a user's query and the actual column names — is rarely addressed in visualization tools. DataWiz's sentence-transformer-based matcher handles this naturally.
+
+\vspace{10mm}
+\hrule

@@ -19,6 +19,7 @@ Run:
 """
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 import io
 import json
 import os
@@ -45,17 +46,6 @@ from .llm import GroqClient, build_rag_context, prompts
 from .llm.groq_client import GroqError
 
 
-app = FastAPI(title="DataWiz Backend", version="0.2.0")
-
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-
-
 class _State:
     intent: ChartIntentClassifier | None = None
     matcher: SemanticColumnMatcher | None = None
@@ -67,8 +57,8 @@ class _State:
 state = _State()
 
 
-@app.on_event("startup")
-async def _warm() -> None:
+@asynccontextmanager
+async def lifespan(app: FastAPI):
     state.intent = ChartIntentClassifier()
     state.matcher = SemanticColumnMatcher(encoder=state.intent.encoder)
     state.profiler = DeepColumnProfiler()
@@ -76,12 +66,20 @@ async def _warm() -> None:
         intent_classifier=state.intent, matcher=state.matcher
     )
     state.groq = GroqClient()
-
-
-@app.on_event("shutdown")
-async def _close() -> None:
+    yield
     if state.groq:
         await state.groq.close()
+
+
+app = FastAPI(title="DataWiz Backend", version="0.2.0", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
 
 @app.get("/health")

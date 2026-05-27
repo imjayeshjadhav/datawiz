@@ -1,0 +1,224 @@
+\newpage
+\chapter{Implementation}
+
+\section{Overview}
+
+This chapter describes the implementation of each component of DataWiz in detail. It covers the frontend pages and components, the Next.js API routes, the JavaScript ML library, the Python FastAPI backend, the deep-learning models, the training pipeline, and the MongoDB persistence layer. Where relevant, key implementation decisions are explained alongside the code structure.
+
+\section{Technology Stack}
+
+\subsection{Frontend}
+
+The frontend is built with Next.js 14 using the App Router, React 18, and Tailwind CSS. Framer Motion handles page transitions and micro-animations. Recharts provides the chart rendering layer, supporting 15+ chart types through a unified React component interface. React Hot Toast handles user-facing notifications. React Dropzone handles file drag-and-drop. Lucide React provides the icon set.
+
+The design system is defined in \texttt{lib/tokens.js}, which exports color palettes, column type visual treatments, severity level styles, and tab accent colors. All components reference these tokens rather than hardcoding hex values, ensuring visual consistency across the application.
+
+\subsection{Backend (Next.js API Routes)}
+
+The Next.js API routes handle file parsing, dataset persistence, column profiling, data cleaning, chart data generation, and proxying to the Python backend. The key libraries are:
+
+\begin{itemize}
+    \item \textbf{csv-parse}: synchronous CSV and TSV parsing with support for relaxed column counts and configurable delimiters.
+    \item \textbf{xlsx}: Excel file parsing supporting both .xlsx and .xls formats.
+    \item \textbf{mongodb}: the official MongoDB Node.js driver for Atlas connectivity.
+    \item \textbf{uuid}: UUID generation for dataset IDs in the in-memory fallback mode.
+\end{itemize}
+
+\subsection{Python Backend}
+
+The Python backend is built with FastAPI and Uvicorn. The key libraries are:
+
+\begin{itemize}
+    \item \textbf{sentence-transformers}: the all-MiniLM-L6-v2 encoder for semantic embeddings.
+    \item \textbf{torch}: PyTorch for the MLP classification heads and the tabular autoencoder.
+    \item \textbf{pandas}: DataFrame operations for the column profiler and anomaly detector.
+    \item \textbf{scikit-learn}: StandardScaler for the autoencoder and classification\_report for training evaluation.
+    \item \textbf{httpx}: async HTTP client for Groq API calls.
+    \item \textbf{python-dotenv}: environment variable loading from the \texttt{.env} file.
+\end{itemize}
+
+\section{File Upload Implementation}
+
+The upload route (\texttt{app/api/upload/route.js}) handles the entire ingestion pipeline in a single POST handler. The implementation follows these steps:
+
+\textbf{Step 1 — File parsing.} The file is read from the multipart form data as an ArrayBuffer and converted to a Node.js Buffer. The file extension determines the parser: \texttt{csv-parse/sync} for CSV and TSV files, \texttt{JSON.parse} for JSON files, and \texttt{xlsx} for Excel files. The parser produces an array of plain JavaScript objects, one per row.
+
+\textbf{Step 2 — Pre-clean profiling.} \texttt{DataProcessor.analyzeDataset(rawData)} is called on the raw parsed data. This produces the column type assignments and statistics that the cleaning pipeline needs. Critically, the median and mode values computed here are used to fill missing values in the next step.
+
+\textbf{Step 3 — Auto-cleaning.} \texttt{DataProcessor.autoClean(rawData, rawAnalysis.columns)} runs the six-step cleaning pipeline. Each step is logged with the number of affected rows. The pipeline returns the cleaned data array and the log.
+
+\textbf{Step 4 — Post-clean profiling.} \texttt{DataProcessor.analyzeDataset(cleaned)} is called again on the cleaned data. This is the analysis that the frontend and chatbot will use. The quality score, null counts, and outlier counts now reflect the cleaned state.
+
+\textbf{Step 5 — Persistence.} The dataset document is assembled and passed to \texttt{saveDataset(doc)}, which attempts to write to MongoDB Atlas and falls back to the in-memory store if the connection fails.
+
+\textbf{Step 6 — Response.} The route returns the dataset ID, file metadata, row and column counts, and the post-clean analysis. The client stores this in the DatasetContext and navigates to \texttt{/analysis}.
+
+\section{Column Profiler Implementation}
+
+The \texttt{DataProcessor} class in \texttt{lib/dataProcessor.js} implements the JavaScript column profiler. The \texttt{detectColumnType} method examines a sample of up to 200 values from the column and applies the following logic:
+
+\begin{enumerate}
+    \item If more than 80\% of non-empty values parse as numbers, the column is \textbf{numeric}.
+    \item If more than 60\% of values match one of three date patterns (ISO dates, slash-separated dates, or month-name dates), the column is \textbf{temporal}.
+    \item If the unique-to-sample ratio is below 0.3 or the number of unique values is at most 20, the column is \textbf{categorical}.
+    \item Otherwise, the column is \textbf{text}.
+\end{enumerate}
+
+The \texttt{computeStats} method computes type-appropriate statistics for each column. For numeric columns, it computes count, sum, mean, median, standard deviation, variance, min, max, range, Q1, Q3, IQR, skewness, outlier count, lower and upper IQR fences, and a histogram with up to 20 bins. For categorical columns, it computes count, unique count, top 15 categories with frequencies and percentages, and the mode. For temporal columns, it computes count, earliest date, latest date, span in days, and unique count.
+
+The \texttt{computeCorrelations} method computes Pearson correlation coefficients between all pairs of numeric columns using the standard formula. Pairs with fewer than three valid data points are skipped. Results are sorted by absolute correlation value and classified as strong ($|r| > 0.7$), moderate ($|r| > 0.4$), or weak.
+
+\section{Data Cleaning Implementation}
+
+The cleaning pipeline in \texttt{DataProcessor.autoClean} runs six operations in sequence:
+
+\textbf{1. Remove duplicate rows.} Rows are serialized to JSON strings and deduplicated using a Set. The number of removed rows is logged.
+
+\textbf{2. Trim whitespace.} For categorical and text columns, each value is trimmed of leading and trailing whitespace. Values that change are counted.
+
+\textbf{3. Fill numeric nulls with median.} For each numeric column with at least one null value, null values are replaced with the column's pre-computed median. The median is used rather than the mean because it is more robust to outliers.
+
+\textbf{4. Fill categorical nulls with mode.} For each categorical column with at least one null value and a non-null mode, null values are replaced with the mode.
+
+\textbf{5. Standardize casing.} For categorical columns, each value is converted to title case (first letter of each word capitalized, rest lowercase). This handles inconsistencies like ``mumbai'', ``MUMBAI'', and ``Mumbai'' all being treated as the same category.
+
+\textbf{6. Cap outliers at IQR fences.} For each numeric column with at least one outlier, values below the lower fence ($Q1 - 1.5 \times IQR$) are set to the lower fence, and values above the upper fence ($Q3 + 1.5 \times IQR$) are set to the upper fence. Rows are never dropped; only the extreme values are capped. This preserves the row count while reducing the influence of outliers on aggregations.
+
+The \texttt{applyCleaningOperation} method handles individual cleaning operations triggered from the cleaning page. It supports 14 operations: fill\_mean, fill\_median, fill\_mode, fill\_zero, fill\_custom, drop\_rows, trim\_whitespace, lowercase, uppercase, titlecase, remove\_duplicate\_rows, cap\_outliers, remove\_outliers, and drop\_column.
+
+\section{NLP Engine Implementation}
+
+The JavaScript NLP engine (\texttt{lib/nlpEngine.js}) is a rule-based parser that handles the common case where the Python backend is unavailable or returns a low-confidence result.
+
+\textbf{Chart type detection} uses a priority-ordered map of regular expressions. The map is checked in order, and the first matching pattern determines the chart type. The patterns cover explicit chart type names (``pie chart'', ``scatter plot'') as well as semantic indicators (``trend'', ``distribution'', ``correlation'', ``proportion'').
+
+\textbf{Column detection} uses fuzzy string matching. For each column in the dataset, the method checks whether the column name (or any word in the column name longer than two characters) appears in the query. Columns are checked in order of decreasing name length to prevent shorter column names from matching as substrings of longer ones.
+
+\textbf{Aggregation detection} uses a small set of keyword patterns: ``average''/``avg''/``mean'' maps to avg, ``sum''/``total'' maps to sum, ``count''/``how many'' maps to count, ``max''/``highest''/``top'' maps to max, ``min''/``lowest''/``bottom'' maps to min. The default is sum.
+
+\textbf{Group-by detection} looks for the pattern ``by \{column name\}'' in the query. If found, it attempts to match the token after ``by'' to a column name using the same fuzzy matching logic.
+
+\textbf{Spec building} combines the detected chart type, mentioned columns, group-by column, and aggregation into a chart specification. The logic for assigning x and y axes depends on the chart type: pie/donut/treemap/funnel use a categorical x and numeric y; line/area use a temporal x and numeric y; scatter uses two numeric columns; heatmap uses two categorical columns and a numeric value; and so on.
+
+The confidence score is computed as a weighted sum of signals: 0.3 base, +0.25 if at least one column was mentioned, +0.15 if two or more columns were mentioned, +0.15 if a group-by column was found, +0.15 if the chart type is not the default bar. The maximum confidence is 1.0.
+
+\section{Chart Data Generator Implementation}
+
+The chart data generator (\texttt{lib/chartDataGenerator.js}) takes a chart specification and the raw dataset rows and produces the aggregated data array that Recharts needs to render the chart.
+
+For pie, donut, treemap, and funnel charts, the generator groups rows by the category column and sums the value column, returning an array of \texttt{\{name, value\}} objects sorted by value descending, capped at 12 categories.
+
+For scatter and bubble charts, the generator maps each row to a point object with the x and y (and optionally size) values, filtering out rows where either value is not a number, and capping at 500 points.
+
+For histogram charts, the generator returns the pre-computed histogram bins from the column statistics.
+
+For radar charts, the generator computes the mean of each specified metric column and normalizes the values to a 0--100 scale.
+
+For box plot charts, the generator groups rows by the x column and computes the five-number summary (min, Q1, median, Q3, max) for each group.
+
+For heatmap charts, the generator creates a cross-tabulation of the x and y categorical columns, summing the value column for each cell.
+
+For waterfall charts, the generator groups rows by the x column, sums the y column for each group, and computes the running total for each bar.
+
+For all other chart types (bar, line, area, grouped bar, stacked bar, multi-line, combo, horizontal bar), the generator groups rows by the x column and applies the specified aggregation (sum, avg, count, max, min) to the y column. For stacked charts, it also groups by the stack column and returns a wide-format array with one column per stack key.
+
+\section{WizChat Implementation}
+
+WizChat (\texttt{components/WizChat.jsx}) is the central user interface component. It manages the chat message history, the input state, the busy state, and the list of recent charts.
+
+\textbf{Greeting message.} When a dataset is loaded, WizChat generates a greeting message that includes the file name, row and column counts, the number of numeric and categorical columns, and the data quality score. If the quality score is below 90\%, the greeting includes a suggestion to run the cleaning pipeline first.
+
+\textbf{Starter prompts.} The \texttt{deriveStarters} function generates up to six context-aware starter prompts from the column analysis. It combines numeric and categorical columns to suggest bar charts, numeric and temporal columns to suggest trend charts, pairs of numeric columns to suggest scatter plots, and so on. These prompts are displayed as clickable chips below the message list.
+
+\textbf{Typewriter effect.} Assistant messages are rendered with a typewriter effect using the \texttt{useTypewriter} hook, which reveals the text character by character at 10ms per character. The cursor blinks while the text is being revealed.
+
+\textbf{Chart Builder tab.} The Chart Builder tab renders the \texttt{FieldBuilder} component, which provides a drag-and-drop interface for selecting x and y axis fields. When fields are dropped into the zones, the component computes a set of chart recommendations based on the field types and displays them as clickable cards. Clicking a card generates the chart and switches to the Chat tab to display it.
+
+\textbf{Action buttons.} Assistant messages can include action buttons that trigger navigation, auto-clean, download, or reset operations. These are rendered as small buttons below the message text.
+
+\section{ChartCard and ChartRenderer Implementation}
+
+\texttt{ChartCard} (\texttt{components/ChartCard.jsx}) is a wrapper component that adds a header (title, subtitle, tags, chart type badge), an export dropdown (PNG and CSV), and an AI Review button to any chart. The AI Review button calls the \texttt{/api/chart-review} endpoint, which proxies to the Python backend's \texttt{/review} endpoint. The review result is displayed in an expandable panel below the chart.
+
+PNG export works by cloning the SVG element produced by Recharts, inlining computed styles, serializing it to a data URL, drawing it onto a canvas at 2x resolution, and triggering a download. CSV export serializes the chart's aggregated data array to a comma-separated string and triggers a download.
+
+\texttt{ChartRenderer} (\texttt{components/ChartRenderer.jsx}) is a pure rendering component that takes a chart specification and a data array and renders the appropriate Recharts chart. It handles 20 chart types: bar, horizontal\_bar, grouped\_bar, stacked\_bar, line, multi\_line, area, stacked\_area, scatter, bubble, pie, donut, histogram, radar, treemap, combo, waterfall, box\_plot, heatmap, and funnel. The box plot, heatmap, and funnel charts are implemented as custom SVG components because Recharts does not provide native support for them.
+
+\section{Python Backend Implementation}
+
+\subsection{FastAPI Application Structure}
+
+The FastAPI application (\texttt{python/main.py}) initializes four model instances at startup: \texttt{ChartIntentClassifier}, \texttt{SemanticColumnMatcher}, \texttt{DeepColumnProfiler}, and \texttt{PromptToVizPipeline}. These are stored in a module-level state object and shared across all requests. The \texttt{GroqClient} is also initialized at startup and its \texttt{ready} property is checked before any Groq-dependent endpoint is called.
+
+\subsection{/nlp Endpoint}
+
+The \texttt{/nlp} endpoint receives a query string and a list of column descriptors. It calls \texttt{PromptToVizPipeline.run(query, columns)}, which runs the intent classifier and semantic column matcher in sequence and returns a \texttt{VizSpec} object. The spec is serialized to a dictionary and returned to the Next.js API route.
+
+\subsection{/recommend Endpoint}
+
+The \texttt{/recommend} endpoint receives the dataset metadata and analysis. It builds a RAG context block using \texttt{build\_rag\_context}, overrides the \texttt{relevant\_columns} field with the full column profile (since domain inference requires seeing all columns), and calls Groq with the recommend system prompt. The response is validated to ensure all referenced column names exist in the analysis, and invalid column references are set to null.
+
+\subsection{/review Endpoint}
+
+The \texttt{/review} endpoint receives a chart specification, the aggregated chart data (capped at 40 rows to keep tokens low), and the dataset metadata. It builds a RAG context and calls Groq with the review system prompt, which instructs the model to produce a structured review with a headline, summary, findings, and a suggested next step.
+
+\subsection{/anomalies Endpoint}
+
+The \texttt{/anomalies} endpoint receives the dataset rows, a list of numeric column names, and a contamination parameter. It instantiates a \texttt{TabularAutoencoder}, fits it on the numeric columns for 150 epochs, and calls \texttt{detect} to identify anomalous rows. The response includes the row indices of anomalies, the reconstruction error scores for all rows, and the threshold used.
+
+\section{Training Pipeline Implementation}
+
+\subsection{Intent Classifier Training}
+
+The training script (\texttt{python/training/train\_intent\_classifier.py}) supports two modes: head-only training (frozen encoder) and full fine-tuning (unfrozen encoder with differential learning rates).
+
+In head-only mode, the encoder is used to precompute embeddings for all training examples before the training loop begins. This is efficient because the embeddings do not change during training. The MLP head is trained using AdamW with cosine annealing and early stopping based on validation accuracy.
+
+In full fine-tuning mode, the encoder is unfrozen and trained end-to-end with the head. The encoder uses a learning rate of 2e-5 (much lower than the head's 2e-4) to prevent the pretrained weights from being overwritten too quickly. Embeddings are recomputed on every forward pass, which is slower but produces better representations.
+
+Both modes use inverse-frequency class weighting to handle imbalanced training data. The weight for class $i$ is computed as $\frac{N}{K \cdot n_i}$, where $N$ is the total number of training examples, $K$ is the number of classes present in the training data, and $n_i$ is the number of examples for class $i$. Classes with no training examples receive a weight of 0.
+
+The training data is split into train and validation sets using stratified sampling, ensuring that every class is represented in both splits. A per-class precision/recall/F1 report is printed at the end of training.
+
+\subsection{Column Profiler Training}
+
+The column profiler training script (\texttt{python/training/train\_column\_profiler.py}) follows the same structure as the intent classifier training script. The key difference is the input representation: instead of encoding a query string, the profiler encodes a description of the column (name + sample values) and concatenates it with the 20-dimensional statistical feature vector.
+
+The training data format is JSONL with records of the form \texttt{\{"name": "order\_date", "values": ["2024-01-02", ...], "label": "temporal"\}}. The \texttt{load} function reads each record, constructs a pandas Series from the values, computes the statistical features, and encodes the column description.
+
+\subsection{Training Data}
+
+The training data for the intent classifier is stored in \texttt{python/data/intent\_train.jsonl} and \texttt{python/data/intent\_train\_aug.jsonl}. The augmented file was generated by \texttt{python/data/augment\_intent.py}, which applies paraphrase augmentation to the original examples to increase dataset size and diversity.
+
+The training data for the column profiler is stored in \texttt{python/data/columns\_train.jsonl}, generated by \texttt{python/data/build\_column\_dataset.py} from the business datasets in \texttt{python/data/raw/business/}.
+
+\section{MongoDB Connection Implementation}
+
+The MongoDB connection helper (\texttt{lib/mongo.js}) implements a custom SRV resolution strategy to work around DNS restrictions on campus and VPN networks. Standard \texttt{mongodb+srv://} URIs rely on the system DNS to resolve SRV records, which often fails on restricted networks.
+
+The \texttt{resolveSrvUri} function uses Node.js's \texttt{dns/promises} module with Google and Cloudflare public DNS servers (8.8.8.8, 1.1.1.1, 8.8.4.4) to resolve the SRV records manually. It then reconstructs a standard \texttt{mongodb://} URI with the resolved host list and the TXT record options (authSource, replicaSet). This URI is passed to the MongoDB driver instead of the original SRV URI.
+
+The connection is cached in a Node.js global variable (\texttt{globalThis.\_\_datawizMongo}) to survive hot module replacement during development. A single MongoClient instance is shared across all API route invocations within the same server process.
+
+\section{RAG Implementation}
+
+The RAG module (\texttt{python/llm/rag.py}) implements a BM25-inspired column retrieval function. Each column is represented as a document containing its name, type, and sample values. The query is tokenized by splitting on non-alphanumeric characters and removing stop words. Each column document is scored using a simplified BM25 formula:
+
+\[
+\text{score}(q, d) = \sum_{t \in q} \text{IDF}(t) \cdot \frac{f(t, d)}{f(t, d) + 1.2}
+\]
+
+where $f(t, d)$ is the term frequency of token $t$ in document $d$, and $\text{IDF}(t) = \log\left(1 + \frac{N - \text{df}(t) + 0.5}{\text{df}(t) + 0.5}\right)$.
+
+The top-K columns (default K=8) are returned as the relevant context. If fewer than K columns score above zero, the remaining slots are filled with columns in their original order. This ensures the context always contains at least K columns even for very short or generic queries.
+
+\section{Groq Integration}
+
+The Groq client (\texttt{python/llm/groq\_client.py}) is a minimal async HTTP client built on \texttt{httpx}. It sends requests to Groq's OpenAI-compatible chat completions endpoint with JSON mode enabled (\texttt{response\_format: \{type: "json\_object"\}}). JSON mode forces the model to return a valid JSON object, eliminating the need for regex-based response parsing.
+
+The client implements a three-attempt retry loop with exponential backoff for \texttt{httpx.ReadError} exceptions, which can occur when the Groq API is under load. Each attempt waits 1 second longer than the previous one before retrying.
+
+The Next.js chat route also calls Groq directly (bypassing the Python backend) for the chatbot endpoint, using the same JSON mode and a compact system prompt of approximately 180 tokens. This keeps the chatbot responsive even when the Python backend is not running.
+
+\vspace{10mm}
+\hrule

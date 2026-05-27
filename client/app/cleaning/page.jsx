@@ -51,7 +51,7 @@ export default function CleaningPage() {
   const qc = q>90?'#34D399':q>70?'#FBBF24':'#FB7185';
 
   return (
-    <div className="max-w-5xl mx-auto px-6 py-8">
+    <div className="max-w-full mx-auto px-4 sm:px-6 py-6">
       <motion.div initial={{opacity:0,y:-10}} animate={{opacity:1,y:0}} className="flex items-start justify-between mb-6">
         <div><h2 className="text-2xl font-extrabold font-display text-wiz-text mb-1 flex items-center gap-2"><Wrench size={22} className="text-wiz-accent"/>Data Cleaning</h2><p className="t-body text-wiz-muted">Detect and fix quality issues to structure your dataset</p></div>
         <div className="flex items-center gap-3">
